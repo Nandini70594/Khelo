@@ -1,5 +1,6 @@
 import { AppShell } from './components/layout/AppShell';
 import { LeagueProvider } from './lib/leagueStore';
+import { LiveGameProvider } from './lib/liveGameProvider';
 import { useHashRoute } from './lib/router';
 import Home from './pages/Home';
 import Login from './pages/Login';
@@ -53,7 +54,9 @@ function RoutedApp() {
 function App() {
   return (
     <LeagueProvider>
-      <RoutedApp />
+      <LiveGameProvider>
+        <RoutedApp />
+      </LiveGameProvider>
     </LeagueProvider>
   );
 }

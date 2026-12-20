@@ -1,73 +1,86 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Badge, Card, PageHeader } from '../components/ui';
-import { useLeague } from '../lib/leagueStore';
-import { useLiveGame, clockFmt } from '../lib/useLiveGame';
+import { useLiveGameSession } from '../lib/useLiveGameSession';
+import { clockFmt, periodLabel } from '../lib/useLiveGame';
 import type { PendingShot } from '../components/live/Court';
 import type { TeamId } from '../data/types';
 import Scoreboard from '../components/live/Scoreboard';
 import Court from '../components/live/Court';
 import TeamPanel from '../components/live/TeamPanel';
+import DisciplinePanels from '../components/live/DisciplinePanels';
 
 export default function MainMatch() {
-  const { teams, players } = useLeague();
-  const teamA = teams.find((t) => t.color === 'coral') ?? teams[0];
-  const teamB = teams.find((t) => t.color === 'steel') ?? teams[1];
-
-  const rosters = useMemo(
-    () => ({
-      a: players.filter((p) => p.teamId === teamA.id),
-      b: players.filter((p) => p.teamId === teamB.id),
-    }),
-    [players, teamA.id, teamB.id]
-  );
-
-  const game = useLiveGame(rosters);
-  const { state } = game;
-
+  const game = useLiveGameSession();
+  const { state, match, teams, rosters } = game;
   const [selected, setSelected] = useState<{ teamId: TeamId; playerId: string } | null>(null);
-  const [pendingByCourt, setPendingByCourt] = useState<Record<'a' | 'b', PendingShot | null>>({ a: null, b: null });
+  const [pendingShot, setPendingShot] = useState<PendingShot | null>(null);
+  const teamA = teams.a;
+  const teamB = teams.b;
 
-  const pickShot = (teamId: 'a' | 'b', x: number, y: number, points: 2 | 3) => {
-    const shooter = selected && selected.teamId === teamId ? selected.playerId : rosters[teamId].find((p) => state.stats[p.id]?.onCourt)?.id;
-    if (!shooter) return;
-    setPendingByCourt({ a: null, b: null, [teamId]: { x, y, points } } as Record<'a' | 'b', PendingShot | null>);
-    setSelected({ teamId, playerId: shooter });
+  const pickShot = (x: number, y: number, points: 2 | 3) => {
+    const teamId = selected?.teamId ?? state.possession;
+    const playerId = selected?.teamId === teamId
+      ? selected.playerId
+      : rosters[teamId].find((player) => state.stats[player.id]?.onCourt)?.id;
+    if (!playerId) return;
+    setPendingShot({ x, y, points, teamId, playerId });
+    setSelected({ teamId, playerId });
   };
 
-  const shoot = (teamId: 'a' | 'b', made: boolean, assistBy?: string) => {
-    const pending = pendingByCourt[teamId];
-    const shooter = selected?.teamId === teamId ? selected.playerId : rosters[teamId][0]?.id;
-    if (!pending || !shooter) return;
+  const shoot = (made: boolean, assistBy?: string) => {
+    if (!pendingShot) return;
     game.recordShot({
-      teamId,
-      playerId: shooter,
+      teamId: pendingShot.teamId,
+      playerId: pendingShot.playerId,
       assistBy,
-      points: pending.points as 1 | 2 | 3,
+      points: pendingShot.points,
       made,
-      x: pending.x,
-      y: pending.y,
+      x: pendingShot.x,
+      y: pendingShot.y,
     });
-    setPendingByCourt({ a: null, b: null });
+    setPendingShot(null);
   };
 
-  const statFor = (teamId: TeamId, playerId: string, kind: 'reb' | 'stl' | 'blk' | 'turnover' | 'foul') => {
+  const recordPlayerStat = (teamId: TeamId, playerId: string, kind: 'reb' | 'stl' | 'blk' | 'turnover' | 'foul') => {
     game.recordStat(teamId, playerId, kind);
   };
 
-  const subPlayer = (teamId: TeamId, outId: string) => {
-    const inId = rosters[teamId].find((p) => !state.stats[p.id]?.onCourt && p.id !== outId)?.id;
-    if (inId) game.substitute(teamId, outId, inId);
+  const substitutePlayer = (teamId: TeamId, playerId: string) => {
+    if (state.stats[playerId]?.onCourt) {
+      const replacementId = rosters[teamId].find((player) => !state.stats[player.id]?.onCourt)?.id;
+      if (replacementId) game.substitute(teamId, playerId, replacementId);
+      return;
+    }
+
+    const playerOutId = rosters[teamId].find((player) => state.stats[player.id]?.onCourt)?.id;
+    if (playerOutId) game.substitute(teamId, playerOutId, playerId);
   };
 
+  const recordQuickShot = (teamId: TeamId, playerId: string, points: 1 | 2 | 3, made: boolean) => {
+    const shot = pendingShot?.teamId === teamId ? pendingShot : null;
+    game.recordShot({
+      teamId,
+      playerId,
+      points,
+      made,
+      x: shot?.x ?? 50,
+      y: shot?.y ?? 50,
+    });
+    setPendingShot(null);
+  };
+
+  const selectedCourtTeam = pendingShot?.teamId ?? selected?.teamId ?? state.possession;
+  const courtPlayers = rosters[selectedCourtTeam].map((player) => ({ id: player.id, name: player.name }));
+
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="mx-auto w-full max-w-[1900px] space-y-3">
       <PageHeader
         title="Main Match"
-        subtitle="Khelo Premier League · Metro Arena · 20 Dec 2026, 19:30"
-        actions={<Badge tone="success">Live</Badge>}
+        subtitle={`${match.competition} · ${match.venue} · ${new Date(`${match.date}T${match.time}`).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`}
+        actions={<Badge tone={match.status === 'Live' ? 'success' : 'neutral'}>{match.status}</Badge>}
       />
 
-      <Card className="p-6">
+      <Card className="p-3">
         <Scoreboard
           state={state}
           teamAInfo={{ short: teamA.short, name: teamA.name }}
@@ -80,90 +93,72 @@ export default function MainMatch() {
         />
       </Card>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,4fr)]">
-        <div className="grid gap-6 md:grid-cols-2">
-          {(['a', 'b'] as const).map((id) => {
-            const team = id === 'a' ? teamA : teamB;
-            return (
-              <div key={id} className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className={`font-display text-sm font-bold uppercase tracking-wide ${id === 'a' ? 'text-coral-dark' : 'text-steel-dark'}`}>
-                    {team.short} shot chart
-                  </h2>
-                  {pendingByCourt[id] && (
-                    <span className="text-xs font-bold text-charcoal-muted">
-                      {pendingByCourt[id]!.points}PT pending — confirm made/missed
-                    </span>
-                  )}
-                </div>
-                <Court
-                  teamId={id}
-                  teamColor={id === 'a' ? 'coral' : 'steel'}
-                  markers={state.markers}
-                  pending={pendingByCourt[id]}
-                  onPick={(x, y, points) => pickShot(id, x, y, points)}
-                  onShoot={(made, assistBy) => shoot(id, made, assistBy)}
-                  onCancelPending={() => setPendingByCourt({ a: null, b: null })}
-                  players={rosters[id].map((p) => ({ id: p.id, name: p.name }))}
-                />
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="space-y-6">
-          <div className="grid gap-6 md:grid-cols-2">
-            {(['a', 'b'] as const).map((id) => (
-              <TeamPanel
-                key={id}
-                teamId={id}
-                color={id === 'a' ? 'coral' : 'steel'}
-                name={id === 'a' ? teamA.name : teamB.name}
-                roster={rosters[id]}
-                state={state}
-                selectedId={selected?.teamId === id ? selected.playerId : null}
-                onSelect={(playerId) => setSelected({ teamId: id, playerId })}
-                onShot={(playerId, points, made) => {
-                  const pending = pendingByCourt[id];
-                  game.recordShot({
-                    teamId: id,
-                    playerId,
-                    points,
-                    made,
-                    assistBy: undefined,
-                    x: pending?.x ?? 50,
-                    y: pending?.y ?? 88,
-                  });
-                  setPendingByCourt({ a: null, b: null });
-                }}
-                onStat={(playerId, kind) => statFor(id, playerId, kind)}
-                onSub={(outId) => subPlayer(id, outId)}
-              />
-            ))}
+      <section className="grid items-start gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(245px,1fr)]" aria-label="Live scoring workspace">
+        <div className="min-w-0">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-xs font-bold uppercase tracking-wide text-charcoal">Full court · select a shot location</h2>
+            <span className="text-[10px] font-semibold text-charcoal-muted">
+              <span className="text-coral">● Team A</span>
+              <span className="mx-2 text-steel">● Team B</span>
+              · selected #{selected ? rosters[selected.teamId].find((player) => player.id === selected.playerId)?.number : '—'}
+            </span>
           </div>
-
-          <Card className="p-6">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-base font-bold text-charcoal">Play by play</h2>
-              <span className="text-xs font-semibold text-charcoal-muted">Q{state.quarter} · {clockFmt(state.gameClock)}</span>
-            </div>
-            <div className="scrollbar-slim mt-4 max-h-72 space-y-0 divide-y divide-charcoal/6 overflow-y-auto">
-              {state.feed.length === 0 && (
-                <p className="py-6 text-center text-sm text-charcoal-muted">No events yet — start the clock and log the first play.</p>
-              )}
-              {state.feed.map((e) => (
-                <div key={e.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                  <span className="flex items-center gap-2.5">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${e.teamId === 'a' ? 'bg-coral' : 'bg-steel'}`} />
-                    <span className="font-medium text-charcoal">{e.text}</span>
-                  </span>
-                  <span className="shrink-0 tabular-nums text-charcoal-muted">{e.clock}</span>
-                </div>
-              ))}
-            </div>
-          </Card>
+          <Court
+            markers={state.markers}
+            pending={pendingShot}
+            onPick={pickShot}
+            onShoot={shoot}
+            onCancelPending={() => setPendingShot(null)}
+            players={courtPlayers}
+          />
         </div>
-      </div>
+
+        <div className="grid min-w-0 grid-cols-2 gap-2 lg:grid-cols-1">
+          {(['a', 'b'] as const).map((teamId) => (
+            <TeamPanel
+              key={teamId}
+              teamId={teamId}
+              color={teamId === 'a' ? 'coral' : 'steel'}
+              name={teamId === 'a' ? teamA.name : teamB.name}
+              roster={rosters[teamId]}
+              state={state}
+              selectedId={selected?.teamId === teamId ? selected.playerId : null}
+              onSelect={(playerId) => setSelected({ teamId, playerId })}
+              onShot={(playerId, points, made) => recordQuickShot(teamId, playerId, points, made)}
+              onStat={(playerId, kind) => recordPlayerStat(teamId, playerId, kind)}
+              onSub={(playerId) => substitutePlayer(teamId, playerId)}
+            />
+          ))}
+        </div>
+      </section>
+
+      <DisciplinePanels
+        state={state}
+        teams={{ a: teamA, b: teamB }}
+        rosters={rosters}
+        onSave={game.saveDiscipline}
+        onUndo={game.undoDiscipline}
+      />
+
+      <details className="rounded-xl border border-charcoal/8 bg-white px-3 py-2">
+        <summary className="cursor-pointer text-xs font-bold text-charcoal">
+          Play by play <span className="ml-1 font-medium text-charcoal-muted">{periodLabel(state.quarter)} · {clockFmt(state.gameClock)}</span>
+        </summary>
+        <div className="scrollbar-slim mt-2 max-h-40 divide-y divide-charcoal/6 overflow-y-auto">
+          {state.feed.length === 0 && (
+            <p className="py-3 text-center text-xs text-charcoal-muted">No events yet — start the clock and log the first play.</p>
+          )}
+          {state.feed.map((event) => (
+            <div key={event.id} className="flex items-center justify-between gap-3 py-2 text-xs">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${event.teamId === 'a' ? 'bg-coral' : 'bg-steel'}`} />
+                <span className="truncate font-medium text-charcoal">{event.text}</span>
+              </span>
+              <span className="shrink-0 tabular-nums text-charcoal-muted">{event.clock}</span>
+            </div>
+          ))}
+        </div>
+      </details>
     </div>
   );
 }

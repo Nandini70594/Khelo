@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { CalendarPlus, Pencil } from 'lucide-react';
 import { Badge, Button, Card, Field, Modal, PageHeader, Select } from '../components/ui';
 import { useLeague } from '../lib/leagueStore';
+import { useLiveGameSession } from '../lib/useLiveGameSession';
 import { navigate } from '../lib/router';
 import type { Match } from '../data/types';
 
@@ -19,6 +20,7 @@ const toneFor = (status: string): 'success' | 'warning' | 'neutral' =>
 
 export default function Matches() {
   const { matches, teams, competitions, addMatch, updateMatch } = useLeague();
+  const liveGame = useLiveGameSession();
   const [statusFilter, setStatusFilter] = useState('All matches');
   const [teamFilter, setTeamFilter] = useState('all');
   const [modal, setModal] = useState<{ mode: 'create' | 'edit'; match?: Match } | null>(null);
@@ -78,6 +80,10 @@ export default function Matches() {
   const live = filtered.filter((m) => m.status === 'Live');
   const upcoming = filtered.filter((m) => m.status === 'Scheduled');
   const final = filtered.filter((m) => m.status === 'Final');
+  const groups: [string, Match[]][] = [
+    ['Live & recent', [...live, ...final].slice(0, 6)],
+    ['Upcoming', upcoming],
+  ];
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -103,26 +109,32 @@ export default function Matches() {
         </select>
       </div>
 
-      {[
-        ['Live & recent', [...live, ...final].slice(0, 6)],
-        ['Upcoming', upcoming],
-      ].map(([label, list]) => (
-        ((list as Match[]).length > 0) && (
-          <div key={label as string}>
-            <h2 className="mb-3 font-display text-base font-bold text-charcoal">{label as string}</h2>
+      {groups.map(([label, matchesInGroup]) => (
+        matchesInGroup.length > 0 && (
+          <div key={label}>
+            <h2 className="mb-3 font-display text-base font-bold text-charcoal">{label}</h2>
             <div className="space-y-3">
-              {(list as Match[]).map((m) => (
+              {matchesInGroup.map((m) => {
+                const displayMatch = m.id === liveGame.match.id
+                  ? {
+                      ...m,
+                      homeScore: liveGame.state.teams.a.score,
+                      awayScore: liveGame.state.teams.b.score,
+                      quarter: liveGame.state.quarter,
+                    }
+                  : m;
+                return (
                 <Card
                   key={m.id}
                   className="flex cursor-pointer flex-wrap items-center justify-between gap-4 p-5 transition-shadow hover:shadow-lift"
                   onClick={() => navigate(`match/${m.id}`)}
                 >
                   <div className="flex items-center gap-4">
-                    <span className="font-semibold text-charcoal hover:text-coral">{m.home}</span>
+                    <span className="font-semibold text-charcoal hover:text-coral">{displayMatch.home}</span>
                     <span className="rounded-lg bg-ivory px-3 py-1.5 font-display font-bold text-charcoal">
-                      {m.status === 'Scheduled' ? 'vs' : `${m.homeScore} – ${m.awayScore}`}
+                      {m.status === 'Scheduled' ? 'vs' : `${displayMatch.homeScore} – ${displayMatch.awayScore}`}
                     </span>
-                    <span className="font-semibold text-charcoal hover:text-coral">{m.away}</span>
+                    <span className="font-semibold text-charcoal hover:text-coral">{displayMatch.away}</span>
                   </div>
                   <div className="flex items-center gap-3 text-sm text-charcoal-muted">
                     <span>{m.venue}</span>
@@ -137,7 +149,8 @@ export default function Matches() {
                     </button>
                   </div>
                 </Card>
-              ))}
+                );
+              })}
             </div>
           </div>
         )

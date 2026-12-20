@@ -1,13 +1,15 @@
 import { CalendarDays, Trophy, Users } from 'lucide-react';
 import { Badge, Button, Card, PageHeader, Progress, StatCard } from '../components/ui';
 import { useLeague } from '../lib/leagueStore';
+import { useLiveGameSession } from '../lib/useLiveGameSession';
+import { periodLabel } from '../lib/useLiveGame';
 import { navigate } from '../lib/router';
 
 export default function Dashboard() {
-  const { matches, teams } = useLeague();
-  const live = matches.find((m) => m.status === 'Live') ?? matches[0];
+  const { matches, teams: leagueTeams } = useLeague();
+  const { match, state, teams } = useLiveGameSession();
   const recent = matches.filter((m) => m.status === 'Final').slice(0, 3);
-  const standings = [...teams].sort((a, b) => b.wins - a.wins).slice(0, 4);
+  const standings = [...leagueTeams].sort((a, b) => b.wins - a.wins).slice(0, 4);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -18,7 +20,7 @@ export default function Dashboard() {
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Teams" value={String(teams.length)} icon={<Users size={16} />} delta="+2 this season" />
+        <StatCard label="Teams" value={String(leagueTeams.length)} icon={<Users size={16} />} delta="+2 this season" />
         <StatCard label="Matches played" value="86" icon={<CalendarDays size={16} />} delta="+4 this week" />
         <StatCard label="Live now" value="1" icon={<Trophy size={16} />} />
         <StatCard label="Avg. points / game" value="81.4" delta="+1.2" />
@@ -28,19 +30,19 @@ export default function Dashboard() {
         <Card className="p-6 lg:col-span-3">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-bold text-charcoal">Live scoreboard</h2>
-            <Badge tone="success">Q{live.quarter} · In progress</Badge>
+            <Badge tone={match.status === 'Live' ? 'success' : 'neutral'}>{periodLabel(state.quarter)} · {match.status}</Badge>
           </div>
           <div className="mt-6 grid grid-cols-[1fr_auto_1fr] items-center gap-4 rounded-2xl bg-ivory p-6">
             <div className="text-center">
-              <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-coral-soft font-display text-xl font-bold text-coral-dark">MET</span>
-              <p className="mt-2 text-sm font-bold text-charcoal">{live.home}</p>
+              <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-coral-soft font-display text-xl font-bold text-coral-dark">{teams.a.short}</span>
+              <p className="mt-2 text-sm font-bold text-charcoal">{teams.a.name}</p>
             </div>
             <p className="font-display text-5xl font-bold text-charcoal">
-              {live.homeScore}<span className="mx-2 text-charcoal-muted/40">:</span>{live.awayScore}
+              {state.teams.a.score}<span className="mx-2 text-charcoal-muted/40">:</span>{state.teams.b.score}
             </p>
             <div className="text-center">
-              <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-steel-soft font-display text-xl font-bold text-steel-dark">RIV</span>
-              <p className="mt-2 text-sm font-bold text-charcoal">{live.away}</p>
+              <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-steel-soft font-display text-xl font-bold text-steel-dark">{teams.b.short}</span>
+              <p className="mt-2 text-sm font-bold text-charcoal">{teams.b.name}</p>
             </div>
           </div>
           <Button variant="secondary" className="mt-5 w-full" onClick={() => navigate('main-match')}>

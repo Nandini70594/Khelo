@@ -1,8 +1,8 @@
 import { ArrowRight, BarChart3, CalendarDays, Shield, Trophy, Users } from 'lucide-react';
-import { liveEvents, matches } from '../data/mockData';
-import { teamA, teamB } from '../data/mockData';
 import { Badge, Button, Card } from '../components/ui';
 import { PublicShell } from '../components/layout/PublicShell';
+import { useLiveGameSession } from '../lib/useLiveGameSession';
+import { clockFmt, periodLabel } from '../lib/useLiveGame';
 import { navigate } from '../lib/router';
 
 const features = [
@@ -13,7 +13,7 @@ const features = [
 ];
 
 export default function Home() {
-  const live = matches.find((m) => m.status === 'Live');
+  const { match, state, teams } = useLiveGameSession();
   return (
     <PublicShell wide>
       <section className="grid items-center gap-10 py-10 lg:grid-cols-2 lg:py-16">
@@ -50,34 +50,35 @@ export default function Home() {
 
         <Card className="overflow-hidden p-6">
           <div className="flex items-center justify-between">
-            <Badge tone="success">Live now</Badge>
-            <span className="text-xs font-semibold text-charcoal-muted">Khelo Premier League</span>
+            <Badge tone={match.status === 'Live' ? 'success' : 'neutral'}>{match.status}</Badge>
+            <span className="text-xs font-semibold text-charcoal-muted">{match.competition}</span>
           </div>
           <div className="mt-6 grid grid-cols-[1fr_auto_1fr] items-center gap-4">
             <div className="text-center">
-              <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-coral-soft font-display text-lg font-bold text-coral-dark">MET</span>
-              <p className="mt-2 text-sm font-bold text-charcoal">{teamA}</p>
+              <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-coral-soft font-display text-lg font-bold text-coral-dark">{teams.a.short}</span>
+              <p className="mt-2 text-sm font-bold text-charcoal">{teams.a.name}</p>
             </div>
             <div className="text-center">
               <p className="font-display text-4xl font-bold text-charcoal">
-                {live?.homeScore ?? 0}<span className="mx-1.5 text-charcoal-muted/50">:</span>{live?.awayScore ?? 0}
+                {state.teams.a.score}<span className="mx-1.5 text-charcoal-muted/50">:</span>{state.teams.b.score}
               </p>
-              <p className="mt-1 text-xs font-bold uppercase tracking-wider text-coral">Q{live?.quarter ?? 1} · 7:12</p>
+              <p className="mt-1 text-xs font-bold uppercase tracking-wider text-coral">{periodLabel(state.quarter)} · {clockFmt(state.gameClock)}</p>
             </div>
             <div className="text-center">
-              <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-steel-soft font-display text-lg font-bold text-steel-dark">RIV</span>
-              <p className="mt-2 text-sm font-bold text-charcoal">{teamB}</p>
+              <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-steel-soft font-display text-lg font-bold text-steel-dark">{teams.b.short}</span>
+              <p className="mt-2 text-sm font-bold text-charcoal">{teams.b.name}</p>
             </div>
           </div>
           <div className="mt-6 space-y-2 border-t border-charcoal/8 pt-5">
-            {liveEvents.slice(0, 4).map((e) => (
+            {state.feed.slice(0, 4).map((e) => (
               <div key={e.id} className="flex items-center justify-between text-sm">
                 <span className={`flex items-center gap-2 font-semibold ${e.teamId === 'a' ? 'text-coral-dark' : 'text-steel-dark'}`}>
-                  <Shield size={13} /> {e.label}
+                  <Shield size={13} /> {e.text}
                 </span>
-                <span className="text-charcoal-muted">{e.time} · {e.type}</span>
+                <span className="text-charcoal-muted">{periodLabel(e.quarter)} {e.clock}</span>
               </div>
             ))}
+            {state.feed.length === 0 && <p className="text-sm text-charcoal-muted">No plays recorded yet.</p>}
           </div>
           <Button variant="secondary" className="mt-5 w-full" onClick={() => navigate('main-match')}>
             Open live match center

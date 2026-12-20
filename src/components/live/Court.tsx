@@ -1,20 +1,27 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ShotMarker, TeamId } from '../../lib/useLiveGame';
 
 export interface PendingShot {
   x: number;
   y: number;
   points: 2 | 3;
+  teamId: TeamId;
+  playerId: string;
 }
 
 function isThree(x: number, y: number): boolean {
-  const cornerThree = (x < 8 || x > 92) && y > 45;
-  const dist = Math.hypot((x - 50) / 44, (55 - y) / 38);
-  return cornerThree || dist > 1;
+  const courtX = x * 2.8;
+  const courtY = y * 1.5;
+  const leftBasketDistance = Math.hypot(courtX - 16.25, courtY - 75);
+  const rightBasketDistance = Math.hypot(courtX - 263.75, courtY - 75);
+  const threePointCorner = 32.56;
+  if ((courtY <= 9.5 || courtY >= 140.5) && (courtX <= threePointCorner || courtX >= 280 - threePointCorner)) {
+    return true;
+  }
+  return Math.min(leftBasketDistance, rightBasketDistance) > 67.5;
 }
 
 export default function Court({
-  teamColor,
   markers,
   pending,
   onPick,
@@ -22,8 +29,6 @@ export default function Court({
   onCancelPending,
   players,
 }: {
-  teamId: TeamId;
-  teamColor: 'coral' | 'steel';
   markers: ShotMarker[];
   pending: PendingShot | null;
   onPick: (x: number, y: number, points: 2 | 3) => void;
@@ -32,86 +37,138 @@ export default function Court({
   players: { id: string; name: string }[];
 }) {
   const [assistBy, setAssistBy] = useState('');
-  const line = teamColor === 'coral' ? '#FF704F' : '#477FAF';
+  const markerColor = (teamId: TeamId) => teamId === 'a' ? '#FF704F' : '#477FAF';
 
-  const handleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+  useEffect(() => {
+    setAssistBy('');
+  }, [pending?.teamId, pending?.x, pending?.y]);
+
+  const handleClick = (event: React.MouseEvent<SVGSVGElement>) => {
     if (pending) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 100;
-    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - bounds.left) / bounds.width) * 100;
+    const y = ((event.clientY - bounds.top) / bounds.height) * 100;
+    const courtX = x * 2.8;
+    const courtY = y * 1.5;
+    if (courtX < 0.5 || courtX > 279.5 || courtY < 0.5 || courtY > 149.5) return;
     onPick(x, y, isThree(x, y) ? 3 : 2);
   };
 
   return (
-    <div>
+    <div className="min-w-0">
       <svg
-        viewBox="0 0 100 94"
-        className={`w-full select-none rounded-2xl bg-[#2A2E33] ${pending ? 'cursor-pointer' : 'cursor-crosshair'}`}
+        viewBox="0 0 280 150"
+        className={`block max-h-[58vh] w-full select-none rounded-xl border border-charcoal/10 shadow-sm ${pending ? 'cursor-default' : 'cursor-crosshair'}`}
+        role="img"
+        aria-label="Full basketball court. Select a shot location."
         onClick={handleClick}
       >
-        <rect x="0.5" y="0.5" width="99" height="93" fill="#2A2E33" stroke="#4A5058" rx="2" />
-        <rect x="30" y="60" width="40" height="33" fill="none" stroke={line} strokeWidth="0.6" />
-        <circle cx="50" cy="60" r="10" fill="none" stroke={line} strokeWidth="0.6" />
-        <path d="M 6 93 L 6 55 A 44 38 0 0 1 94 55 L 94 93" fill="none" stroke={line} strokeWidth="0.6" />
-        <rect x="44" y="89" width="12" height="0.8" fill="#F7F5F0" />
-        <circle cx="50" cy="90" r="2.6" fill="none" stroke="#F7F5F0" strokeWidth="0.7" />
-        <path d="M 30 0.5 A 20 14 0 0 0 70 0.5" fill="none" stroke={line} strokeWidth="0.6" opacity={0.5} />
+        <defs>
+          <clipPath id="full-court-boundary">
+            <rect x="0.5" y="0.5" width="279" height="149" />
+          </clipPath>
+        </defs>
+        <rect width="280" height="150" rx="3" fill="#F3E9D7" />
+        <rect x="0.5" y="0.5" width="279" height="149" fill="none" stroke="#607884" strokeWidth="1.2" />
+        <g fill="none" stroke="#718792" strokeWidth="1">
+          <line x1="140" y1="0.5" x2="140" y2="149.5" />
+          <circle cx="140" cy="75" r="18" />
+          <circle cx="140" cy="75" r="2" fill="#718792" />
 
-        {markers.map((m) => (
-          <g key={m.id}>
-            <circle
-              cx={m.x}
-              cy={m.y * 0.94}
-              r={m.made ? 2 : 1.7}
-              fill={m.made ? line : 'none'}
-              stroke={line}
-              strokeWidth="0.8"
-              opacity={0.85}
-            />
-            {!m.made && (
-              <line x1={m.x - 1.2} y1={m.y * 0.94 - 1.2} x2={m.x + 1.2} y2={m.y * 0.94 + 1.2} stroke={line} strokeWidth="0.7" />
-            )}
-          </g>
-        ))}
+          <rect x="0.5" y="50.5" width="58" height="49" />
+          <rect x="221.5" y="50.5" width="58" height="49" />
+          <circle cx="58.5" cy="75" r="18" />
+          <circle cx="221.5" cy="75" r="18" />
+
+          <path d="M 16.25 62.5 A 12.5 12.5 0 0 1 16.25 87.5" />
+          <path d="M 263.75 62.5 A 12.5 12.5 0 0 0 263.75 87.5" />
+          <line x1="4.25" y1="66" x2="4.25" y2="84" strokeWidth="1.6" />
+          <line x1="275.75" y1="66" x2="275.75" y2="84" strokeWidth="1.6" />
+        </g>
+
+        <g clipPath="url(#full-court-boundary)" fill="none" stroke="#477FAF" strokeWidth="1.1">
+          <path d="M 32.56 9.5 A 67.5 67.5 0 0 1 32.56 140.5" />
+          <path d="M 247.44 9.5 A 67.5 67.5 0 0 0 247.44 140.5" />
+          <line x1="0.5" y1="9.5" x2="32.56" y2="9.5" />
+          <line x1="0.5" y1="140.5" x2="32.56" y2="140.5" />
+          <line x1="247.44" y1="9.5" x2="279.5" y2="9.5" />
+          <line x1="247.44" y1="140.5" x2="279.5" y2="140.5" />
+        </g>
+
+        <g fill="#FF704F">
+          <circle cx="16.25" cy="75" r="2.2" />
+          <circle cx="263.75" cy="75" r="2.2" />
+        </g>
+
+        {markers.map((marker) => {
+          const x = marker.x * 2.8;
+          const y = marker.y * 1.5;
+          const color = markerColor(marker.teamId);
+          return (
+            <g key={marker.id} pointerEvents="none">
+              <circle
+                cx={x}
+                cy={y}
+                r={marker.made ? 2.6 : 2.2}
+                fill={marker.made ? color : '#F3E9D7'}
+                stroke={color}
+                strokeWidth="1.1"
+              />
+              {!marker.made && (
+                <path d={`M ${x - 1.5} ${y - 1.5} L ${x + 1.5} ${y + 1.5} M ${x + 1.5} ${y - 1.5} L ${x - 1.5} ${y + 1.5}`} stroke={color} strokeWidth="0.9" />
+              )}
+            </g>
+          );
+        })}
 
         {pending && (
-          <circle cx={pending.x} cy={pending.y * 0.94} r="2.4" fill="none" stroke="#F7F5F0" strokeWidth="0.8" strokeDasharray="1.5 1.5" />
+          <g pointerEvents="none">
+            <circle
+              cx={pending.x * 2.8}
+              cy={pending.y * 1.5}
+              r="4.3"
+              fill={markerColor(pending.teamId)}
+              fillOpacity="0.18"
+              stroke={markerColor(pending.teamId)}
+              strokeWidth="1.4"
+              strokeDasharray="2 1.5"
+            />
+            <circle cx={pending.x * 2.8} cy={pending.y * 1.5} r="1.2" fill={markerColor(pending.teamId)} />
+          </g>
         )}
       </svg>
 
       {pending && (
-        <div className="mt-3 rounded-2xl border border-charcoal/10 bg-white p-4 shadow-card">
-          <p className="text-sm font-bold text-charcoal">
-            {pending.points === 3 ? '3PT' : '2PT'} attempt
-            <span className="ml-2 font-semibold text-charcoal-muted">was it made?</span>
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-charcoal/10 bg-white px-3 py-2">
+          <p className="mr-auto text-xs font-bold text-charcoal">
+            {pending.points}PT · {players.find((player) => player.id === pending.playerId)?.name}
           </p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <button
-              onClick={() => onShoot(true, assistBy || undefined)}
-              className={`cursor-pointer rounded-xl py-2.5 text-sm font-bold text-white transition-all active:scale-[0.98] ${teamColor === 'coral' ? 'bg-coral hover:bg-coral-dark' : 'bg-steel hover:bg-steel-dark'}`}
-            >
-              Made
-            </button>
-            <button
-              onClick={() => onShoot(false)}
-              className="cursor-pointer rounded-xl border border-charcoal/15 bg-white py-2.5 text-sm font-bold text-charcoal-soft transition-colors hover:border-charcoal/30"
-            >
-              Missed
-            </button>
-          </div>
-          {pending.points > 2 && (
+          <button
+            onClick={() => onShoot(true, assistBy || undefined)}
+            className="cursor-pointer rounded-lg bg-coral px-3 py-1.5 text-xs font-bold text-white hover:bg-coral-dark"
+          >
+            Made (✓)
+          </button>
+          <button
+            onClick={() => onShoot(false)}
+            className="cursor-pointer rounded-lg border border-charcoal/15 px-3 py-1.5 text-xs font-bold text-charcoal-soft hover:bg-charcoal/5"
+          >
+            Missed (✕)
+          </button>
+          {pending.points === 3 && (
             <select
+              aria-label="Assist (optional)"
               value={assistBy}
-              onChange={(e) => setAssistBy(e.target.value)}
-              className="mt-2 w-full cursor-pointer rounded-xl border border-charcoal/15 bg-white px-3 py-2 text-sm text-charcoal focus:border-coral focus:outline-none"
+              onChange={(event) => setAssistBy(event.target.value)}
+              className="max-w-40 cursor-pointer rounded-lg border border-charcoal/15 bg-white px-2 py-1.5 text-xs text-charcoal"
             >
               <option value="">Assist (optional)</option>
-              {players.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+              {players.map((player) => (
+                <option key={player.id} value={player.id}>{player.name}</option>
               ))}
             </select>
           )}
-          <button onClick={onCancelPending} className="mt-2 w-full cursor-pointer text-xs font-semibold text-charcoal-muted hover:text-charcoal">
+          <button onClick={onCancelPending} className="cursor-pointer px-2 py-1.5 text-xs font-semibold text-charcoal-muted hover:text-charcoal">
             Cancel
           </button>
         </div>

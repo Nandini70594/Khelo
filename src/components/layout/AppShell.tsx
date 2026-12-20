@@ -1,13 +1,19 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Bell, Search } from 'lucide-react';
 import { navigate } from '../../lib/router';
 import { MobileNav, Sidebar } from './Sidebar';
 
 export function AppShell({ active, children }: { active: string; children: ReactNode }) {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
   return (
     <div className="min-h-screen">
-      <Sidebar active={active} />
-      <div className="lg:pl-64">
+      <Sidebar
+        active={active}
+        collapsed={sidebarCollapsed}
+        onToggle={() => setSidebarCollapsed((collapsed) => !collapsed)}
+      />
+      <div className={sidebarCollapsed ? 'lg:pl-16' : 'lg:pl-64'}>
         <MobileNav active={active} />
         <header className="app-header sticky top-0 z-20 hidden items-center justify-end gap-4 border-b border-charcoal/8 bg-ivory/90 px-8 py-4 backdrop-blur lg:flex">
           <div className="relative">
@@ -31,7 +37,9 @@ export function AppShell({ active, children }: { active: string; children: React
             </span>
           </button>
         </header>
-        <main className="px-4 pb-12 pt-6 sm:px-6 lg:px-8">{children}</main>
+        <main className={active === 'main-match' ? 'px-2 pb-6 pt-3 sm:px-3 lg:px-3' : 'px-4 pb-8 pt-5 sm:px-6 lg:px-6'}>
+          {children}
+        </main>
       </div>
     </div>
   );

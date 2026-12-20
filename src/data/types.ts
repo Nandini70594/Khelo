@@ -35,15 +35,6 @@ export interface Competition {
   location: string;
 }
 
-export interface MatchEvent {
-  id: string;
-  teamId: TeamId;
-  time: string;
-  type: '2PT' | '3PT' | 'FT' | 'Foul' | 'Timeout' | 'Quarter';
-  label: string;
-  points: number;
-}
-
 export interface Match {
   id: string;
   home: string;

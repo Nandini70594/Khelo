@@ -2,10 +2,13 @@ import { ArrowLeft, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { Badge, Button, Card, Field, Modal, PageHeader } from '../components/ui';
 import { useLeague } from '../lib/leagueStore';
+import { useLiveGameSession } from '../lib/useLiveGameSession';
 import { navigate } from '../lib/router';
+import { periodLabel } from '../lib/useLiveGame';
 
 export default function MatchDetail({ matchId }: { matchId: string }) {
   const { matches, teams, updateMatch } = useLeague();
+  const liveGame = useLiveGameSession();
   const match = matches.find((m) => m.id === matchId);
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState({ date: '', time: '', venue: '', competition: '' });
@@ -22,6 +25,9 @@ export default function MatchDetail({ matchId }: { matchId: string }) {
 
   const home = teams.find((t) => t.name === match.home);
   const away = teams.find((t) => t.name === match.away);
+  const isLiveGame = match.id === liveGame.match.id;
+  const homeScore = isLiveGame ? liveGame.state.teams.a.score : match.homeScore;
+  const awayScore = isLiveGame ? liveGame.state.teams.b.score : match.awayScore;
   const toneFor = (status: string): 'success' | 'warning' | 'neutral' =>
     status === 'Live' ? 'success' : status === 'Scheduled' ? 'warning' : 'neutral';
 
@@ -60,7 +66,7 @@ export default function MatchDetail({ matchId }: { matchId: string }) {
             <p className="text-xs text-charcoal-muted">Home</p>
           </div>
           <p className="font-display text-5xl font-bold text-charcoal">
-            {match.status === 'Scheduled' ? 'vs' : `${match.homeScore}:${match.awayScore}`}
+            {match.status === 'Scheduled' ? 'vs' : `${homeScore}:${awayScore}`}
           </p>
           <div className="text-center">
             <span className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl font-display text-xl font-bold ${away?.color === 'steel' ? 'bg-steel-soft text-steel-dark' : 'bg-coral-soft text-coral-dark'}`}>
@@ -88,7 +94,7 @@ export default function MatchDetail({ matchId }: { matchId: string }) {
           <p className="text-charcoal-muted">Venue <span className="font-semibold text-charcoal">{match.venue}</span></p>
           <p className="text-charcoal-muted">Competition <span className="font-semibold text-charcoal">{match.competition}</span></p>
           <p className="text-charcoal-muted">Status <span className="font-semibold text-charcoal">{match.status}</span></p>
-          <p className="text-charcoal-muted">Quarter <span className="font-semibold text-charcoal">{match.quarter > 0 ? `Q${match.quarter}` : 'Not started'}</span></p>
+          <p className="text-charcoal-muted">Quarter <span className="font-semibold text-charcoal">{isLiveGame ? periodLabel(liveGame.state.quarter) : match.quarter > 0 ? periodLabel(match.quarter) : 'Not started'}</span></p>
         </div>
       </Card>
 

@@ -3,91 +3,23 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { Player } from '../../data/types';
 import type { LiveState, StatKind, TeamId } from '../../lib/useLiveGame';
 
-function StatBtn({ label, onClick }: { label: string; onClick: () => void }) {
+function ActionButton({ label, onClick, quiet = false }: { label: string; onClick: () => void; quiet?: boolean }) {
   return (
     <button
-      onClick={(e) => { e.stopPropagation(); onClick(); }}
-      className="cursor-pointer rounded-lg border border-charcoal/12 bg-white px-1.5 py-1 text-[10px] font-bold text-charcoal-soft transition-colors hover:border-charcoal/30 hover:bg-charcoal/5"
+      onClick={onClick}
+      className={`cursor-pointer rounded-md px-2 py-1 text-[10px] font-bold transition-colors ${
+        quiet
+          ? 'border border-charcoal/15 text-charcoal-soft hover:bg-charcoal/5'
+          : 'bg-charcoal text-white hover:bg-charcoal-soft'
+      }`}
     >
       {label}
     </button>
   );
 }
 
-function PlayerCell({
-  player,
-  stat,
-  color,
-  selected,
-  onSelect,
-  onShot,
-  onStat,
-  onSub,
-}: {
-  player: Player;
-  stat: LiveState['stats'][string];
-  color: 'coral' | 'steel';
-  selected: boolean;
-  onSelect: () => void;
-  onShot: (points: 1 | 2 | 3, made: boolean) => void;
-  onStat: (kind: StatKind) => void;
-  onSub: () => void;
-}) {
-  const badge = color === 'coral' ? 'bg-coral-soft text-coral-dark' : 'bg-steel-soft text-steel-dark';
-  const ring = color === 'coral' ? 'ring-coral' : 'ring-steel';
-  return (
-    <div
-      onClick={onSelect}
-      className={`cursor-pointer rounded-xl border bg-white p-3 transition-all duration-150 ${
-        selected ? `border-transparent ring-2 ${ring}` : 'border-charcoal/10 hover:border-charcoal/25'
-      } ${stat.onCourt ? '' : 'opacity-60'}`}
-    >
-      <div className="flex items-center gap-2.5">
-        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-display text-xs font-bold ${badge}`}>
-          {player.number}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-bold text-charcoal">{player.name}</p>
-          <p className="text-[11px] text-charcoal-muted">
-            {stat.pts} PTS · {stat.reb} REB · {stat.ast} AST
-          </p>
-        </div>
-        {stat.onCourt ? (
-          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-700">On</span>
-        ) : (
-          <button
-            onClick={(e) => { e.stopPropagation(); onSub(); }}
-            className="cursor-pointer rounded bg-charcoal/8 px-1.5 py-0.5 text-[9px] font-bold uppercase text-charcoal-muted transition-colors hover:bg-charcoal/15"
-          >
-            In
-          </button>
-        )}
-      </div>
-      {selected && (
-        <div className="mt-3 space-y-2 border-t border-charcoal/8 pt-3">
-          <div className="grid grid-cols-3 gap-1.5">
-            <button onClick={(e) => { e.stopPropagation(); onShot(3, true); }} className="cursor-pointer rounded-lg bg-charcoal py-1.5 text-[11px] font-bold text-white hover:bg-charcoal-soft">3PT ✓</button>
-            <button onClick={(e) => { e.stopPropagation(); onShot(2, true); }} className="cursor-pointer rounded-lg bg-charcoal py-1.5 text-[11px] font-bold text-white hover:bg-charcoal-soft">2PT ✓</button>
-            <button onClick={(e) => { e.stopPropagation(); onShot(1, true); }} className="cursor-pointer rounded-lg bg-charcoal py-1.5 text-[11px] font-bold text-white hover:bg-charcoal-soft">FT ✓</button>
-            <button onClick={(e) => { e.stopPropagation(); onShot(3, false); }} className="cursor-pointer rounded-lg border border-charcoal/15 py-1.5 text-[11px] font-bold text-charcoal-soft hover:border-charcoal/30">3PT ✗</button>
-            <button onClick={(e) => { e.stopPropagation(); onShot(2, false); }} className="cursor-pointer rounded-lg border border-charcoal/15 py-1.5 text-[11px] font-bold text-charcoal-soft hover:border-charcoal/30">2PT ✗</button>
-            <button onClick={(e) => { e.stopPropagation(); onShot(1, false); }} className="cursor-pointer rounded-lg border border-charcoal/15 py-1.5 text-[11px] font-bold text-charcoal-soft hover:border-charcoal/30">FT ✗</button>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <StatBtn label="REB" onClick={() => onStat('reb')} />
-            <StatBtn label="STL" onClick={() => onStat('stl')} />
-            <StatBtn label="BLK" onClick={() => onStat('blk')} />
-            <StatBtn label="TO" onClick={() => onStat('turnover')} />
-            <StatBtn label="FOUL" onClick={() => onStat('foul')} />
-            {stat.onCourt && <StatBtn label="SUB OUT" onClick={onSub} />}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function TeamPanel({
+  teamId,
   color,
   name,
   roster,
@@ -109,58 +41,127 @@ export default function TeamPanel({
   onStat: (playerId: string, kind: StatKind) => void;
   onSub: (outId: string) => void;
 }) {
-  const [benchOpen, setBenchOpen] = useState(true);
-  const onCourt = roster.filter((p) => state.stats[p.id]?.onCourt);
-  const bench = roster.filter((p) => !state.stats[p.id]?.onCourt);
+  const [benchOpen, setBenchOpen] = useState(false);
+  const accent = color === 'coral'
+    ? 'text-coral-dark border-coral'
+    : 'text-steel-dark border-steel';
+  const tileTone = color === 'coral'
+    ? 'bg-coral-soft text-coral-dark'
+    : 'bg-steel-soft text-steel-dark';
+  const onCourt = roster.filter((player) => state.stats[player.id]?.onCourt);
+  const bench = roster.filter((player) => !state.stats[player.id]?.onCourt);
+  const selectedPlayer = roster.find((player) => player.id === selectedId);
+  const selectedStat = selectedPlayer ? state.stats[selectedPlayer.id] : undefined;
 
-  const subOut = (outId: string) => {
-    const replacement = bench.find((b) => b.id !== outId);
-    if (replacement) onSub(outId);
-    else onSub(outId);
+  const playerTile = (player: Player, active: boolean) => {
+    const selected = player.id === selectedId;
+    const fouls = state.stats[player.id]?.fouls ?? 0;
+    return (
+      <button
+        key={player.id}
+        type="button"
+        title={`#${player.number} ${player.name} · ${active ? 'On court' : 'Bench'} · ${fouls} fouls`}
+        aria-label={`#${player.number} ${player.name}${active ? ', active' : ', bench'}, ${fouls} fouls`}
+        aria-pressed={selected}
+        onClick={() => onSelect(player.id)}
+        className={`relative flex h-9 min-w-0 cursor-pointer items-center justify-center rounded-lg border font-display text-xs font-bold transition-colors ${
+          selected
+            ? `border-2 ${accent} ${tileTone}`
+            : `border-transparent ${tileTone} hover:border-charcoal/20`
+        } ${active ? '' : 'opacity-75'}`}
+      >
+        {player.number}
+        {fouls > 0 && (
+          <span className="absolute -right-1 -top-1 flex min-w-[15px] items-center justify-center rounded-full border border-white bg-coral px-1 text-[8px] leading-3 text-white">
+            {fouls}
+          </span>
+        )}
+        <span className={`absolute bottom-0.5 right-0.5 h-1.5 w-1.5 rounded-full ${active ? 'bg-emerald-500' : 'bg-charcoal/25'}`} />
+      </button>
+    );
   };
 
   return (
-    <div className="space-y-3">
-      <h3 className={`font-display text-base font-bold ${color === 'coral' ? 'text-coral-dark' : 'text-steel-dark'}`}>{name}</h3>
-      {onCourt.map((p) => (
-        <PlayerCell
-          key={p.id}
-          player={p}
-          stat={state.stats[p.id]}
-          color={color}
-          selected={selectedId === p.id}
-          onSelect={() => onSelect(p.id)}
-          onShot={(pts, made) => onShot(p.id, pts, made)}
-          onStat={(kind) => onStat(p.id, kind)}
-          onSub={() => subOut(p.id)}
-        />
-      ))}
-      <div>
-        <button
-          onClick={() => setBenchOpen(!benchOpen)}
-          className="flex w-full cursor-pointer items-center justify-between rounded-xl bg-charcoal/5 px-3 py-2 text-xs font-bold uppercase tracking-wide text-charcoal-muted transition-colors hover:bg-charcoal/10"
-        >
-          Bench · {bench.length}
-          {benchOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        </button>
-        {benchOpen && (
-          <div className="mt-2 space-y-2">
-            {bench.map((p) => (
-              <PlayerCell
-                key={p.id}
-                player={p}
-                stat={state.stats[p.id]}
-                color={color}
-                selected={selectedId === p.id}
-                onSelect={() => onSelect(p.id)}
-                onShot={(pts, made) => onShot(p.id, pts, made)}
-                onStat={(kind) => onStat(p.id, kind)}
-                onSub={() => onSub(p.id)}
-              />
-            ))}
-          </div>
-        )}
+    <section className="min-w-0 rounded-xl border border-charcoal/8 bg-white p-2.5" aria-label={`${teamId === 'a' ? 'Team A' : 'Team B'} players`}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className={`truncate font-display text-xs font-bold ${color === 'coral' ? 'text-coral-dark' : 'text-steel-dark'}`}>{name}</h2>
+        <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wide text-charcoal-muted">{onCourt.length} active</span>
       </div>
-    </div>
+
+      <div className="grid grid-cols-5 gap-1">
+        {onCourt.map((player) => playerTile(player, true))}
+      </div>
+
+      {bench.length > 0 && (
+        <div className="mt-1.5">
+          <button
+            type="button"
+            onClick={() => setBenchOpen((open) => !open)}
+            aria-expanded={benchOpen}
+            className="flex w-full cursor-pointer items-center justify-between rounded-md px-1 py-1 text-[10px] font-semibold text-charcoal-muted hover:bg-charcoal/5"
+          >
+            Bench · {bench.length}
+            {benchOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          </button>
+          {benchOpen && <div className="mt-1 grid grid-cols-5 gap-1">{bench.map((player) => playerTile(player, false))}</div>}
+        </div>
+      )}
+
+      {selectedPlayer && selectedStat && selectedId && (
+        <div className="mt-2 border-t border-charcoal/8 pt-2">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <p className="truncate text-[11px] font-bold text-charcoal">
+              #{selectedPlayer.number} {selectedPlayer.name}
+            </p>
+            <p className="shrink-0 text-[9px] tabular-nums text-charcoal-muted">
+              {selectedStat.pts} PTS · {selectedStat.fouls} PF
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5">
+              <span className="w-[76px] shrink-0 text-[9px] font-bold text-emerald-700">Made (✓)</span>
+              <div className="grid flex-1 grid-cols-3 gap-1">
+                {([1, 2, 3] as const).map((points) => (
+                  <button
+                    key={`made-${points}`}
+                    type="button"
+                    aria-label={`Made ${points}PT`}
+                    onClick={() => onShot(selectedId, points, true)}
+                    className="cursor-pointer rounded-md bg-charcoal px-1 py-1 text-[10px] font-bold text-white hover:bg-charcoal-soft"
+                  >
+                    {points}PT
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-[76px] shrink-0 text-[9px] font-bold text-charcoal-soft">Missed (✕)</span>
+              <div className="grid flex-1 grid-cols-3 gap-1">
+                {([1, 2, 3] as const).map((points) => (
+                  <button
+                    key={`missed-${points}`}
+                    type="button"
+                    aria-label={`Missed ${points}PT`}
+                    onClick={() => onShot(selectedId, points, false)}
+                    className="cursor-pointer rounded-md border border-charcoal/15 px-1 py-1 text-[10px] font-bold text-charcoal-soft hover:bg-charcoal/5"
+                  >
+                    {points}PT
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            <ActionButton label="REB" quiet onClick={() => onStat(selectedId, 'reb')} />
+            <ActionButton label="STL" quiet onClick={() => onStat(selectedId, 'stl')} />
+            <ActionButton label="BLK" quiet onClick={() => onStat(selectedId, 'blk')} />
+            <ActionButton label="TO" quiet onClick={() => onStat(selectedId, 'turnover')} />
+            <ActionButton label="FOUL" quiet onClick={() => onStat(selectedId, 'foul')} />
+            {selectedStat.onCourt && <ActionButton label="SUB OUT" quiet onClick={() => onSub(selectedId)} />}
+            {!selectedStat.onCourt && <ActionButton label="SUB IN" quiet onClick={() => onSub(selectedId)} />}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

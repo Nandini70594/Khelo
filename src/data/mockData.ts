@@ -1,7 +1,4 @@
-import type { Competition, HistorySeason, Match, MatchEvent, Player, Team } from './types';
-
-export const teamA = 'Metro Titans';
-export const teamB = 'Riverside Kings';
+import type { Competition, HistorySeason, Match, Player, Team } from './types';
 
 export const teams: Team[] = [
   { id: 't1', name: 'Metro Titans', short: 'MET', color: 'coral', wins: 14, losses: 4, pointsFor: 1621, pointsAgainst: 1489, coach: 'Daniel Okafor', founded: 2011 },
@@ -33,25 +30,12 @@ export const competitions: Competition[] = [
 ];
 
 export const matches: Match[] = [
-  { id: 'm1', home: 'Metro Titans', away: 'Riverside Kings', homeScore: 78, awayScore: 74, date: '2026-12-20', time: '19:30', venue: 'Metro Arena', status: 'Live', quarter: 3, competition: 'Khelo Premier League' },
+  { id: 'm1', home: 'Metro Titans', away: 'Riverside Kings', homeScore: 0, awayScore: 0, date: '2026-12-20', time: '19:30', venue: 'Metro Arena', status: 'Live', quarter: 1, competition: 'Khelo Premier League' },
   { id: 'm2', home: 'Northside Hawks', away: 'Summit Eagles', homeScore: 0, awayScore: 0, date: '2026-12-21', time: '18:00', venue: 'Northside Gym', status: 'Scheduled', quarter: 0, competition: 'Khelo Premier League' },
   { id: 'm3', home: 'Lakeshore Storm', away: 'Union Rovers', homeScore: 0, awayScore: 0, date: '2026-12-22', time: '20:15', venue: 'Lakeshore Center', status: 'Scheduled', quarter: 0, competition: 'Khelo Premier League' },
   { id: 'm4', home: 'Metro Titans', away: 'Northside Hawks', homeScore: 96, awayScore: 88, date: '2026-12-14', time: '19:30', venue: 'Metro Arena', status: 'Final', quarter: 4, competition: 'Khelo Premier League' },
   { id: 'm5', home: 'Riverside Kings', away: 'Lakeshore Storm', homeScore: 84, awayScore: 79, date: '2026-12-13', time: '18:00', venue: 'Riverside Hall', status: 'Final', quarter: 4, competition: 'Khelo Premier League' },
   { id: 'm6', home: 'Summit Eagles', away: 'Union Rovers', homeScore: 71, awayScore: 77, date: '2026-12-07', time: '17:45', venue: 'Summit Court', status: 'Final', quarter: 4, competition: 'Khelo Premier League' },
-];
-
-export const liveEvents: MatchEvent[] = [
-  { id: 'e1', teamId: 'b', time: 'Q1 10:12', type: '2PT', label: 'Andre Owens', points: 2 },
-  { id: 'e2', teamId: 'a', time: 'Q1 09:44', type: '3PT', label: 'Jordan Reyes', points: 3 },
-  { id: 'e3', teamId: 'a', time: 'Q1 08:20', type: '2PT', label: 'Tomás Ferreira', points: 2 },
-  { id: 'e4', teamId: 'b', time: 'Q1 07:58', type: 'FT', label: 'Luka Maric', points: 1 },
-  { id: 'e5', teamId: 'b', time: 'Q2 09:02', type: 'Foul', label: 'Hiro Tanaka', points: 0 },
-  { id: 'e6', teamId: 'a', time: 'Q2 07:31', type: '3PT', label: 'Marcus Bell', points: 3 },
-  { id: 'e7', teamId: 'b', time: 'Q2 05:10', type: 'Timeout', label: 'Coach Silva', points: 0 },
-  { id: 'e8', teamId: 'a', time: 'Q2 02:47', type: '2PT', label: 'Deshawn Carter', points: 2 },
-  { id: 'e9', teamId: 'b', time: 'Q3 08:55', type: '2PT', label: 'Samuel Nkemdi', points: 2 },
-  { id: 'e10', teamId: 'a', time: 'Q3 06:33', type: 'FT', label: 'Jordan Reyes', points: 1 },
 ];
 
 export const historySeasons: HistorySeason[] = [
@@ -62,15 +46,3 @@ export const historySeasons: HistorySeason[] = [
   { id: 'h5', season: '2021-22', champion: 'Metro Titans', runnerUp: 'Summit Eagles', finalScore: '94 – 83', mvp: 'Deshawn Carter', gamesPlayed: 28 },
 ];
 
-export const analyticsScoring = {
-  labels: ['MT', 'TU', 'WD', 'TH', 'FR', 'SA', 'SU'],
-  teamA: [22, 28, 19, 31, 24, 27, 25],
-  teamB: [18, 24, 26, 21, 29, 22, 30],
-};
-
-export const analyticsQuarters = [
-  { label: 'Q1', a: 20, b: 18 },
-  { label: 'Q2', a: 24, b: 22 },
-  { label: 'Q3', a: 18, b: 21 },
-  { label: 'Q4', a: 16, b: 13 },
-];
