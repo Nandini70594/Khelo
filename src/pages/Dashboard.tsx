@@ -7,8 +7,12 @@ import { navigate } from '../lib/router';
 
 export default function Dashboard() {
   const { matches, teams: leagueTeams } = useLeague();
-  const { match, state, teams } = useLiveGameSession();
-  const recent = matches.filter((m) => m.status === 'Final').slice(0, 3);
+  const { match, computed, teams } = useLiveGameSession();
+  const state = {
+    teams: { a: { score: computed.scores.a }, b: { score: computed.scores.b } },
+    quarter: match.quarter,
+  };
+  const recent = matches.filter((m) => m.status === 'Completed').slice(0, 3);
   const standings = [...leagueTeams].sort((a, b) => b.wins - a.wins).slice(0, 4);
 
   return (

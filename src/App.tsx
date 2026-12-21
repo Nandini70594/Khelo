@@ -4,12 +4,10 @@ import { LiveGameProvider } from './lib/liveGameProvider';
 import { useHashRoute } from './lib/router';
 import Home from './pages/Home';
 import Login from './pages/Login';
-import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import Competitions from './pages/Competitions';
 import Teams from './pages/Teams';
 import TeamDetail from './pages/TeamDetail';
-import Players from './pages/Players';
 import PlayerDetail from './pages/PlayerDetail';
 import Matches from './pages/Matches';
 import MatchDetail from './pages/MatchDetail';
@@ -22,7 +20,6 @@ import Settings from './pages/Settings';
 const publicPages: Record<string, JSX.Element> = {
   home: <Home />,
   login: <Login />,
-  register: <Register />,
 };
 
 function renderAppPage(page: string, param?: string): JSX.Element {
@@ -31,7 +28,6 @@ function renderAppPage(page: string, param?: string): JSX.Element {
     case 'competitions': return <Competitions />;
     case 'teams': return <Teams />;
     case 'team': return <TeamDetail teamId={param ?? ''} />;
-    case 'players': return <Players />;
     case 'player': return <PlayerDetail playerId={param ?? ''} />;
     case 'matches': return <Matches />;
     case 'match': return <MatchDetail matchId={param ?? ''} />;

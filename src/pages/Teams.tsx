@@ -8,13 +8,28 @@ import type { Team } from '../data/types';
 interface TeamFormState {
   name: string;
   short: string;
+  collegeOrAcademy: string;
   coach: string;
+  coachContact: string;
+  contactEmail: string;
+  contactPhone: string;
   color: 'coral' | 'steel';
   wins: string;
   losses: string;
 }
 
-const emptyForm: TeamFormState = { name: '', short: '', coach: '', color: 'coral', wins: '0', losses: '0' };
+const emptyForm: TeamFormState = {
+  name: '',
+  short: '',
+  collegeOrAcademy: '',
+  coach: '',
+  coachContact: '',
+  contactEmail: '',
+  contactPhone: '',
+  color: 'coral',
+  wins: '0',
+  losses: '0',
+};
 
 export default function Teams() {
   const { teams, players, addTeam, updateTeam, deleteTeam } = useLeague();
@@ -43,7 +58,18 @@ export default function Teams() {
   };
 
   const openEdit = (team: Team) => {
-    setForm({ name: team.name, short: team.short, coach: team.coach, color: team.color, wins: String(team.wins), losses: String(team.losses) });
+    setForm({
+      name: team.name,
+      short: team.short,
+      collegeOrAcademy: team.collegeOrAcademy ?? '',
+      coach: team.coach,
+      coachContact: team.coachContact ?? '',
+      contactEmail: team.contactEmail ?? '',
+      contactPhone: team.contactPhone ?? '',
+      color: team.color,
+      wins: String(team.wins),
+      losses: String(team.losses),
+    });
     setError('');
     setModal({ mode: 'edit', team });
   };
@@ -57,7 +83,11 @@ export default function Teams() {
     const payload = {
       name: form.name.trim(),
       short: form.short.trim().toUpperCase().slice(0, 4),
+      collegeOrAcademy: form.collegeOrAcademy.trim(),
       coach: form.coach.trim(),
+      coachContact: form.coachContact.trim(),
+      contactEmail: form.contactEmail.trim(),
+      contactPhone: form.contactPhone.trim(),
       color: form.color,
       wins: numeric(form.wins),
       losses: numeric(form.losses),
@@ -161,9 +191,14 @@ export default function Teams() {
             }}
           >
             <Field label="Team name" value={form.name} onChange={(v) => setForm((f) => ({ ...f, name: v }))} placeholder="Metro Titans" />
+            <Field label="College / Academy" value={form.collegeOrAcademy} onChange={(v) => setForm((f) => ({ ...f, collegeOrAcademy: v }))} placeholder="Metro Institute of Technology" />
             <div className="grid grid-cols-2 gap-4">
               <Field label="Abbreviation" value={form.short} onChange={(v) => setForm((f) => ({ ...f, short: v }))} placeholder="MET" />
-              <Field label="Head coach" value={form.coach} onChange={(v) => setForm((f) => ({ ...f, coach: v }))} placeholder="Coach name" />
+              <Field label="Coach" value={form.coach} onChange={(v) => setForm((f) => ({ ...f, coach: v }))} placeholder="Daniel Okafor" />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Coach contact" value={form.coachContact} onChange={(v) => setForm((f) => ({ ...f, coachContact: v }))} placeholder="+91 98201 11201" />
+              <Field label="Team email" value={form.contactEmail} onChange={(v) => setForm((f) => ({ ...f, contactEmail: v }))} placeholder="team@college.edu" />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <Field label="Wins" type="number" value={form.wins} onChange={(v) => setForm((f) => ({ ...f, wins: v }))} />

@@ -1,199 +1,242 @@
 import { useMemo, useState } from 'react';
-import { Card, PageHeader } from '../components/ui';
-import { useLiveGameSession } from '../lib/useLiveGameSession';
-import { getPeriodCount, getPeriodScores } from '../lib/matchStats';
-import { periodLabel } from '../lib/useLiveGame';
-import type { TeamId } from '../data/types';
-
-const tabs = ['Players', 'Teams', 'Quarters'] as const;
-type AnalyticsTab = (typeof tabs)[number];
-
-function Bar({ value, max, tone }: { value: number; max: number; tone: 'coral' | 'steel' }) {
-  const width = max > 0 ? (value / max) * 100 : 0;
-  return (
-    <div className="h-3 flex-1 overflow-hidden rounded-full bg-charcoal/8">
-      <div
-        className={`h-full rounded-full transition-all duration-300 ${tone === 'coral' ? 'bg-coral' : 'bg-steel'}`}
-        style={{ width: `${width}%` }}
-      />
-    </div>
-  );
-}
+import { Card, PageHeader, Progress } from '../components/ui';
+import { useLeague } from '../lib/leagueStore';
 
 export default function Analytics() {
-  const { state, match, teams, rosters } = useLiveGameSession();
-  const [tab, setTab] = useState<AnalyticsTab>('Players');
-  const periods = getPeriodCount(state.events, state.quarter);
-  const periodScores = getPeriodScores(state.events, periods);
+  const { matches, events, teams, players, competitions } = useLeague();
+  const [compFilter, setCompFilter] = useState('all');
+  const [matchFilter, setMatchFilter] = useState('all');
+  const [teamFilter, setTeamFilter] = useState('all');
+  const [playerFilter, setPlayerFilter] = useState('all');
 
-  const playerRows = useMemo(
-    () => (['a', 'b'] as TeamId[]).flatMap((teamId) =>
-      rosters[teamId]
-        .map((player) => ({ player, teamId, stats: state.stats[player.id] }))
-        .sort((a, b) => (b.stats?.pts ?? 0) - (a.stats?.pts ?? 0))
-    ),
-    [rosters, state.stats]
-  );
-  const maxPlayerPoints = Math.max(1, ...playerRows.map((row) => row.stats?.pts ?? 0));
-  const maxQuarterPoints = Math.max(
-    1,
-    ...periodScores.flatMap((period) => [period.a, period.b])
-  );
+  const filteredEvents = useMemo(() => {
+    const validMatchIds = new Set(
+      matches
+        .filter((m) => compFilter === 'all' || m.competitionId === compFilter)
+        .filter((m) => matchFilter === 'all' || m.id === matchFilter)
+        .map((m) => m.id)
+    );
 
-  const teamShooting = (teamId: TeamId) => {
-    const stats = rosters[teamId].map((player) => state.stats[player.id]);
-    const fgm = stats.reduce((total, stat) => total + (stat?.fgm ?? 0), 0);
-    const fga = stats.reduce((total, stat) => total + (stat?.fga ?? 0), 0);
-    const tpm = stats.reduce((total, stat) => total + (stat?.tpm ?? 0), 0);
-    const tpa = stats.reduce((total, stat) => total + (stat?.tpa ?? 0), 0);
-    const ftm = stats.reduce((total, stat) => total + (stat?.ftm ?? 0), 0);
-    const fta = stats.reduce((total, stat) => total + (stat?.fta ?? 0), 0);
+    return events.filter((e) => {
+      if (e.status !== 'active') return false;
+      if (!validMatchIds.has(e.matchId)) return false;
+      if (teamFilter !== 'all') {
+        const m = matches.find((item) => item.id === e.matchId);
+        const evtTeamId = e.teamId === 'a' ? m?.homeTeamId : m?.awayTeamId;
+        if (evtTeamId !== teamFilter) return false;
+      }
+      if (playerFilter !== 'all' && e.playerId !== playerFilter) return false;
+      return true;
+    });
+  }, [events, matches, compFilter, matchFilter, teamFilter, playerFilter]);
+
+  const metrics = useMemo(() => {
+    let pts = 0;
+    let fgm = 0;
+    let fga = 0;
+    let tpm = 0;
+    let tpa = 0;
+    let ftm = 0;
+    let fta = 0;
+    let reb = 0;
+    let ast = 0;
+    let stl = 0;
+    let blk = 0;
+    let tov = 0;
+
+    const foulsByType: Record<string, number> = {};
+    const quarterPts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    const shotZones: Record<string, { made: number; att: number }> = {
+      Paint: { made: 0, att: 0 },
+      'Mid-Range': { made: 0, att: 0 },
+      'Three-Point': { made: 0, att: 0 },
+      'Free Throw': { made: 0, att: 0 },
+    };
+
+    for (const e of filteredEvents) {
+      if (e.kind === 'shot') {
+        const p = e.details.points ?? 2;
+        const made = Boolean(e.details.made);
+        const zone = e.details.shotZone ?? (p === 1 ? 'Free Throw' : p === 3 ? 'Three-Point' : 'Mid-Range');
+        if (!shotZones[zone]) shotZones[zone] = { made: 0, att: 0 };
+        shotZones[zone].att += 1;
+        if (made) {
+          shotZones[zone].made += 1;
+          pts += p;
+          quarterPts[e.period] = (quarterPts[e.period] ?? 0) + p;
+        }
+        if (p === 1) {
+          fta += 1;
+          if (made) ftm += 1;
+        } else {
+          fga += 1;
+          if (p === 3) tpa += 1;
+          if (made) {
+            fgm += 1;
+            if (p === 3) tpm += 1;
+          }
+        }
+        if (made && e.details.assistById) ast += 1;
+      } else if (e.kind === 'stat') {
+        if (e.details.statKind === 'reb') reb += 1;
+        else if (e.details.statKind === 'stl') stl += 1;
+        else if (e.details.statKind === 'blk') blk += 1;
+        else if (e.details.statKind === 'turnover') tov += 1;
+      } else if (e.kind === 'foul') {
+        const ft = e.details.foulType ?? 'Personal';
+        foulsByType[ft] = (foulsByType[ft] ?? 0) + 1;
+      }
+    }
+
+    const pct = (m: number, a: number) => (a > 0 ? Math.round((m / a) * 100) : 0);
     return {
+      pts,
+      fgPct: pct(fgm, fga),
+      tpPct: pct(tpm, tpa),
+      ftPct: pct(ftm, fta),
       fgm,
       fga,
       tpm,
       tpa,
       ftm,
       fta,
-      fgPct: fga > 0 ? Math.round((fgm / fga) * 100) : 0,
-      threePct: tpa > 0 ? Math.round((tpm / tpa) * 100) : 0,
-      ftPct: fta > 0 ? Math.round((ftm / fta) * 100) : 0,
-      fouls: Object.values(state.teamFoulsByQuarter).reduce((total, period) => total + period[teamId], 0),
+      reb,
+      ast,
+      stl,
+      blk,
+      tov,
+      foulsByType,
+      quarterPts,
+      shotZones,
     };
-  };
+  }, [filteredEvents]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
         title="Analytics"
-        subtitle={`${teams.a.name} vs ${teams.b.name} · ${match.competition} · derived from match events`}
+        subtitle={`Computed from ${filteredEvents.length} active match events`}
       />
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Match analytics">
-        {tabs.map((item) => (
-          <button
-            key={item}
-            type="button"
-            role="tab"
-            aria-selected={tab === item}
-            onClick={() => setTab(item)}
-            className={`cursor-pointer rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
-              tab === item ? 'bg-charcoal text-white' : 'border border-charcoal/10 bg-white text-charcoal-soft hover:border-charcoal/25'
-            }`}
-          >
-            {item}
-          </button>
+      {/* Filters */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <select
+          value={compFilter}
+          onChange={(e) => setCompFilter(e.target.value)}
+          className="cursor-pointer rounded-xl border border-charcoal/15 bg-white px-3 py-2.5 text-sm font-semibold text-charcoal"
+        >
+          <option value="all">All competitions</option>
+          {competitions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <select
+          value={matchFilter}
+          onChange={(e) => setMatchFilter(e.target.value)}
+          className="cursor-pointer rounded-xl border border-charcoal/15 bg-white px-3 py-2.5 text-sm font-semibold text-charcoal"
+        >
+          <option value="all">All matches</option>
+          {matches.map((m) => <option key={m.id} value={m.id}>{m.home} vs {m.away} ({m.date})</option>)}
+        </select>
+        <select
+          value={teamFilter}
+          onChange={(e) => setTeamFilter(e.target.value)}
+          className="cursor-pointer rounded-xl border border-charcoal/15 bg-white px-3 py-2.5 text-sm font-semibold text-charcoal"
+        >
+          <option value="all">All teams</option>
+          {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+        <select
+          value={playerFilter}
+          onChange={(e) => setPlayerFilter(e.target.value)}
+          className="cursor-pointer rounded-xl border border-charcoal/15 bg-white px-3 py-2.5 text-sm font-semibold text-charcoal"
+        >
+          <option value="all">All players</option>
+          {players.map((p) => <option key={p.id} value={p.id}>#{p.number} {p.name}</option>)}
+        </select>
+      </div>
+
+      {/* Top Stat Tiles */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+        {[
+          ['Points', metrics.pts],
+          ['Rebounds', metrics.reb],
+          ['Assists', metrics.ast],
+          ['Steals', metrics.stl],
+          ['Blocks', metrics.blk],
+          ['Turnovers', metrics.tov],
+        ].map(([label, val]) => (
+          <Card key={String(label)} className="p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-charcoal-muted">{label}</p>
+            <p className="mt-1 font-display text-2xl font-extrabold text-charcoal">{val}</p>
+          </Card>
         ))}
       </div>
 
-      <Card className="p-6">
-        {tab === 'Players' && (
-          <section aria-label="Player scoring chart">
-            <div className="mb-5">
-              <h2 className="font-display text-lg font-bold text-charcoal">Player scoring</h2>
-              <p className="text-sm text-charcoal-muted">Points, field goals, free throws and personal fouls.</p>
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Shooting Percentages & Shot Zones */}
+        <Card className="p-5">
+          <h3 className="mb-4 font-display text-base font-bold text-charcoal">Shooting & Shot-Zone Breakdown</h3>
+          <div className="mb-4 grid grid-cols-3 gap-3 text-center">
+            <div className="rounded-xl bg-ivory p-3">
+              <p className="text-xs text-charcoal-muted">FG%</p>
+              <p className="font-display text-xl font-bold text-charcoal">{metrics.fgPct}%</p>
+              <p className="text-[11px] text-charcoal-muted">{metrics.fgm}/{metrics.fga}</p>
             </div>
-            <div className="space-y-4">
-              {playerRows.map(({ player, teamId, stats }) => (
-                <div key={player.id} className="grid gap-2 sm:grid-cols-[minmax(160px,1fr)_2fr_auto] sm:items-center">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${teamId === 'a' ? 'bg-coral' : 'bg-steel'}`} />
-                    <span className="truncate text-sm font-semibold text-charcoal">#{player.number} {player.name}</span>
+            <div className="rounded-xl bg-ivory p-3">
+              <p className="text-xs text-charcoal-muted">3PT%</p>
+              <p className="font-display text-xl font-bold text-charcoal">{metrics.tpPct}%</p>
+              <p className="text-[11px] text-charcoal-muted">{metrics.tpm}/{metrics.tpa}</p>
+            </div>
+            <div className="rounded-xl bg-ivory p-3">
+              <p className="text-xs text-charcoal-muted">FT%</p>
+              <p className="font-display text-xl font-bold text-charcoal">{metrics.ftPct}%</p>
+              <p className="text-[11px] text-charcoal-muted">{metrics.ftm}/{metrics.fta}</p>
+            </div>
+          </div>
+          <div className="space-y-3">
+            {Object.entries(metrics.shotZones).map(([zone, data]) => {
+              const pct = data.att > 0 ? Math.round((data.made / data.att) * 100) : 0;
+              return (
+                <div key={zone}>
+                  <div className="mb-1 flex justify-between text-xs font-semibold text-charcoal">
+                    <span>{zone}</span>
+                    <span>{data.made}/{data.att} ({pct}%)</span>
                   </div>
-                  <Bar value={stats?.pts ?? 0} max={maxPlayerPoints} tone={teamId === 'a' ? 'coral' : 'steel'} />
-                  <span className="text-xs tabular-nums text-charcoal-muted sm:text-right">
-                    {stats?.pts ?? 0} PTS · {stats?.fgm ?? 0}/{stats?.fga ?? 0} FG · {stats?.ftm ?? 0}/{stats?.fta ?? 0} FT · {stats?.fouls ?? 0} PF
-                  </span>
+                  <Progress value={pct} tone={zone === 'Three-Point' ? 'steel' : 'coral'} />
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+
+        {/* Quarter Analysis & Fouls by Type */}
+        <div className="space-y-6">
+          <Card className="p-5">
+            <h3 className="mb-3 font-display text-base font-bold text-charcoal">Quarter Scoring Analysis</h3>
+            <div className="grid grid-cols-4 gap-3">
+              {Object.entries(metrics.quarterPts).map(([q, val]) => (
+                <div key={q} className="rounded-xl bg-ivory p-3 text-center">
+                  <p className="text-xs font-semibold text-charcoal-muted">Q{q}</p>
+                  <p className="font-display text-xl font-bold text-charcoal">{val}</p>
                 </div>
               ))}
             </div>
-            {state.events.length === 0 && (
-              <p className="mt-5 rounded-xl bg-ivory px-4 py-3 text-sm text-charcoal-muted">Record match events to populate player analytics.</p>
-            )}
-          </section>
-        )}
+          </Card>
 
-        {tab === 'Teams' && (
-          <section aria-label="Team scoring chart">
-            <div className="mb-5">
-              <h2 className="font-display text-lg font-bold text-charcoal">Team comparison</h2>
-              <p className="text-sm text-charcoal-muted">Totals and shooting efficiency from recorded events.</p>
-            </div>
-            <div className="space-y-6">
-              {(['a', 'b'] as const).map((teamId) => {
-                const shooting = teamShooting(teamId);
-                const tone = teamId === 'a' ? 'coral' : 'steel';
-                return (
-                  <div key={teamId} className="rounded-2xl bg-ivory p-5">
-                    <div className="flex items-center justify-between gap-4">
-                      <h3 className={`font-display text-base font-bold ${tone === 'coral' ? 'text-coral-dark' : 'text-steel-dark'}`}>{teams[teamId].name}</h3>
-                      <span className="font-display text-2xl font-bold tabular-nums text-charcoal">{state.teams[teamId].score} PTS</span>
-                    </div>
-                    <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                      <MetricBar label="Field goals" made={shooting.fgm} attempts={shooting.fga} percent={shooting.fgPct} tone={tone} />
-                      <MetricBar label="3-point goals" made={shooting.tpm} attempts={shooting.tpa} percent={shooting.threePct} tone={tone} />
-                      <MetricBar label="Free throws" made={shooting.ftm} attempts={shooting.fta} percent={shooting.ftPct} tone={tone} />
-                    </div>
-                    <p className="mt-3 text-xs font-semibold text-charcoal-muted">
-                      {shooting.fouls} team fouls · {rosters[teamId].reduce((total, player) => total + (state.stats[player.id]?.turnover ?? 0), 0)} turnovers
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {tab === 'Quarters' && (
-          <section aria-label="Quarter scoring chart">
-            <div className="mb-5">
-              <h2 className="font-display text-lg font-bold text-charcoal">Scoring by period</h2>
-              <p className="text-sm text-charcoal-muted">FIBA regulation quarters and overtime periods.</p>
-            </div>
-            <div className="space-y-4">
-              {periodScores.map((period) => (
-                <div key={period.period} className="grid grid-cols-[44px_1fr] items-center gap-4">
-                  <span className="font-display text-sm font-bold text-charcoal">{periodLabel(period.period)}</span>
-                  <div className="space-y-2">
-                    {(['a', 'b'] as const).map((teamId) => (
-                      <div key={teamId} className="flex items-center gap-3">
-                        <span className="w-12 truncate text-[11px] font-bold text-charcoal-muted">{teams[teamId].short}</span>
-                        <Bar value={period[teamId]} max={maxQuarterPoints} tone={teamId === 'a' ? 'coral' : 'steel'} />
-                        <span className="w-7 text-right text-xs font-bold tabular-nums text-charcoal">{period[teamId]}</span>
-                      </div>
-                    ))}
-                  </div>
+          <Card className="p-5">
+            <h3 className="mb-3 font-display text-base font-bold text-charcoal">Fouls by Type</h3>
+            <div className="space-y-2 text-xs">
+              {Object.entries(metrics.foulsByType).map(([type, count]) => (
+                <div key={type} className="flex items-center justify-between rounded-lg bg-ivory/70 px-3 py-2">
+                  <span className="font-semibold text-charcoal">{type}</span>
+                  <span className="font-bold text-coral">{count}</span>
                 </div>
               ))}
+              {Object.keys(metrics.foulsByType).length === 0 && (
+                <p className="text-charcoal-muted">No fouls recorded for the selected filters.</p>
+              )}
             </div>
-          </section>
-        )}
-      </Card>
-    </div>
-  );
-}
-
-function MetricBar({
-  label,
-  made,
-  attempts,
-  percent,
-  tone,
-}: {
-  label: string;
-  made: number;
-  attempts: number;
-  percent: number;
-  tone: 'coral' | 'steel';
-}) {
-  return (
-    <div>
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="font-semibold text-charcoal-soft">{label}</span>
-        <span className="font-bold tabular-nums text-charcoal">{made}/{attempts} · {percent}%</span>
-      </div>
-      <div className="mt-2">
-        <Bar value={percent} max={100} tone={tone} />
+          </Card>
+        </div>
       </div>
     </div>
   );

@@ -26,8 +26,8 @@ export default function MatchDetail({ matchId }: { matchId: string }) {
   const home = teams.find((t) => t.name === match.home);
   const away = teams.find((t) => t.name === match.away);
   const isLiveGame = match.id === liveGame.match.id;
-  const homeScore = isLiveGame ? liveGame.state.teams.a.score : match.homeScore;
-  const awayScore = isLiveGame ? liveGame.state.teams.b.score : match.awayScore;
+  const homeScore = isLiveGame ? liveGame.computed.scores.a : match.homeScore;
+  const awayScore = isLiveGame ? liveGame.computed.scores.b : match.awayScore;
   const toneFor = (status: string): 'success' | 'warning' | 'neutral' =>
     status === 'Live' ? 'success' : status === 'Scheduled' ? 'warning' : 'neutral';
 
@@ -94,7 +94,7 @@ export default function MatchDetail({ matchId }: { matchId: string }) {
           <p className="text-charcoal-muted">Venue <span className="font-semibold text-charcoal">{match.venue}</span></p>
           <p className="text-charcoal-muted">Competition <span className="font-semibold text-charcoal">{match.competition}</span></p>
           <p className="text-charcoal-muted">Status <span className="font-semibold text-charcoal">{match.status}</span></p>
-          <p className="text-charcoal-muted">Quarter <span className="font-semibold text-charcoal">{isLiveGame ? periodLabel(liveGame.state.quarter) : match.quarter > 0 ? periodLabel(match.quarter) : 'Not started'}</span></p>
+          <p className="text-charcoal-muted">Quarter <span className="font-semibold text-charcoal">{isLiveGame ? periodLabel(liveGame.match.quarter) : match.quarter > 0 ? periodLabel(match.quarter) : 'Not started'}</span></p>
         </div>
       </Card>
 

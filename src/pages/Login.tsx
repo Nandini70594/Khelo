@@ -55,12 +55,6 @@ export default function Login() {
           </label>
           {error && <p className="rounded-xl bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-600">{error}</p>}
           <Button type="submit" className="w-full py-3">Sign in</Button>
-          <p className="text-center text-sm text-charcoal-muted">
-            New to Khelo?{' '}
-            <button onClick={() => navigate('register')} className="cursor-pointer font-semibold text-coral hover:underline">
-              Create an account
-            </button>
-          </p>
         </form>
       </div>
     </PublicShell>

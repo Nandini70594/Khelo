@@ -13,7 +13,19 @@ const features = [
 ];
 
 export default function Home() {
-  const { match, state, teams } = useLiveGameSession();
+  const { match, computed, matchEvents, teams } = useLiveGameSession();
+  const state = {
+    teams: { a: { score: computed.scores.a }, b: { score: computed.scores.b } },
+    quarter: match.quarter,
+    gameClock: match.clockSeconds,
+    feed: [...matchEvents].reverse().slice(0, 4).map((e) => ({
+      id: e.id,
+      teamId: e.teamId,
+      quarter: e.period,
+      clock: e.clock,
+      text: `${e.playerName ?? 'Team'} · ${e.kind}`,
+    })),
+  };
   return (
     <PublicShell wide>
       <section className="grid items-center gap-10 py-10 lg:grid-cols-2 lg:py-16">

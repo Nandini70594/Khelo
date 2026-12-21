@@ -93,7 +93,7 @@ export default function TeamDetail({ teamId }: { teamId: string }) {
       apg: numeric(form.apg),
     };
     if (modal.mode === 'edit' && modal.player) updatePlayer(modal.player.id, payload);
-    else addPlayer({ ...payload, teamId });
+    else addPlayer({ ...payload, teamId, dob: '2002-01-01', gender: 'Male', collegeIdNumber: `${team.short}-${payload.number}`, contact: '', weight: '85 kg' });
     setModal(null);
   };
   const confirmDelete = (player: Player) => {

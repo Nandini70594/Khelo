@@ -1,248 +1,194 @@
-import { Printer } from 'lucide-react';
-import { Badge, Button, PageHeader } from '../components/ui';
-import { useLiveGameSession } from '../lib/useLiveGameSession';
-import { getPeriodCount, getPeriodScores, getPlayerPeriodPoints, getRunningScore } from '../lib/matchStats';
-import { periodLabel } from '../lib/useLiveGame';
-import type { DisciplineEvent, FoulType, TeamId } from '../lib/useLiveGame';
+import { useMemo } from 'react';
+import { Download, FileSpreadsheet, Printer } from 'lucide-react';
+import { Badge, Button, Card, PageHeader } from '../components/ui';
+import { computeMatchState } from '../lib/eventEngine';
+import { useLeague } from '../lib/leagueStore';
 
-const foulCode: Record<FoulType, string> = {
-  Personal: 'P',
-  Technical: 'T',
-  Unsportsmanlike: 'U',
-  Disqualifying: 'D',
-  'Coach/Bench technical': 'C',
-};
-
-function playerFoulMarks(events: DisciplineEvent[], playerId: string): string {
-  return events
-    .filter((event) => event.kind === 'foul' && event.playerId === playerId)
-    .map((event) => `${foulCode[event.type as FoulType]} ${periodLabel(event.quarter)}`)
-    .join(' · ') || '—';
+function downloadFile(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export default function Scoresheet() {
-  const { state, match, teams, rosters } = useLiveGameSession();
-  const periods = getPeriodCount(state.events, state.quarter);
-  const periodScores = getPeriodScores(state.events, periods);
-  const runningScore = getRunningScore(state.events);
-  const periodColumns = Array.from({ length: periods }, (_, index) => index + 1);
-  const date = new Date(`${match.date}T${match.time}`);
-  const disciplineEvents = state.disciplineEvents;
+  const { matches, events, activeMatchId, setActiveMatchId } = useLeague();
+
+  const match = useMemo(
+    () => matches.find((m) => m.id === activeMatchId) ?? matches[0],
+    [matches, activeMatchId]
+  );
+
+  const computed = useMemo(
+    () => (match ? computeMatchState(match, events) : null),
+    [match, events]
+  );
+
+  if (!match || !computed) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6">
+        <PageHeader title="Scoresheet" subtitle="No matches available" />
+      </div>
+    );
+  }
+
+  const exportCsv = () => {
+    const rows = [
+      ['Team', 'Jersey', 'Player', 'Pos', 'PTS', 'FGM', 'FGA', '3PM', '3PA', 'FTM', 'FTA', 'REB', 'AST', 'STL', 'BLK', 'TO', 'PF'],
+    ];
+    (['a', 'b'] as const).forEach((side) => {
+      const teamName = match.teamSnapshots[side].name;
+      Object.values(computed.playerStats[side]).forEach((ps) => {
+        rows.push([
+          teamName,
+          String(ps.number),
+          ps.name,
+          ps.position,
+          String(ps.pts),
+          String(ps.fgm),
+          String(ps.fga),
+          String(ps.tpm),
+          String(ps.tpa),
+          String(ps.ftm),
+          String(ps.fta),
+          String(ps.reb),
+          String(ps.ast),
+          String(ps.stl),
+          String(ps.blk),
+          String(ps.turnover),
+          String(ps.fouls),
+        ]);
+      });
+    });
+    const csv = rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(',')).join('\n');
+    downloadFile(`khelo-scoresheet-${match.id}.csv`, csv, 'text/csv;charset=utf-8;');
+  };
+
+  const exportExcel = () => {
+    const tableRows = (['a', 'b'] as const)
+      .flatMap((side) =>
+        Object.values(computed.playerStats[side]).map(
+          (ps) =>
+            `<tr><td>${match.teamSnapshots[side].name}</td><td>#${ps.number}</td><td>${ps.name}</td><td>${ps.pts}</td><td>${ps.fgm}/${ps.fga}</td><td>${ps.reb}</td><td>${ps.ast}</td><td>${ps.fouls}</td></tr>`
+        )
+      )
+      .join('');
+    const html = `<html><head><meta charset="utf-8" /></head><body>
+      <h2>${match.competition} — ${match.teamSnapshots.a.name} (${computed.scores.a}) vs ${match.teamSnapshots.b.name} (${computed.scores.b})</h2>
+      <p>Date: ${match.date} | Venue: ${match.venue}</p>
+      <table border="1"><thead><tr><th>Team</th><th>No.</th><th>Player</th><th>PTS</th><th>FG</th><th>REB</th><th>AST</th><th>PF</th></tr></thead><tbody>${tableRows}</tbody></table>
+    </body></html>`;
+    downloadFile(`khelo-scoresheet-${match.id}.xls`, html, 'application/vnd.ms-excel');
+  };
+
+  const exportPdf = () => {
+    window.print();
+  };
 
   return (
-    <div className="mx-auto max-w-[1500px] space-y-5">
-      <div className="no-print">
-        <PageHeader
-          title="FIBA Scoresheet"
-          subtitle={`${match.competition} · ${match.venue} · ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`}
-          actions={
-            <>
-              <Badge tone={match.status === 'Live' ? 'success' : 'neutral'}>{match.status}</Badge>
-              <Button variant="secondary" onClick={() => window.print()}><Printer size={16} /> Print scoresheet</Button>
-            </>
-          }
-        />
-        <p className="mt-2 text-sm text-charcoal-muted">
-          FIBA-style match record · made shots only contribute to the running score.
-        </p>
-      </div>
-
-      <section className="scoresheet-document space-y-4 rounded-2xl bg-white p-5 shadow-card border border-charcoal/10 sm:p-7">
-        <header className="border-b-2 border-charcoal pb-4">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.2em] text-charcoal-muted">Official basketball scoresheet</p>
-              <h1 className="mt-1 font-display text-2xl font-bold text-charcoal">{match.competition}</h1>
-              <p className="mt-1 text-sm text-charcoal-muted">{match.venue} · {date.toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
-            </div>
-            <div className="text-right">
-              <p className="text-xs font-bold uppercase tracking-wider text-charcoal-muted">
-                {match.status === 'Final' ? 'Final score' : 'Running score'}
-              </p>
-              <p className="mt-1 font-display text-4xl font-bold tabular-nums text-charcoal">
-                {state.teams.a.score}<span className="mx-2 text-charcoal-muted/50">–</span>{state.teams.b.score}
-              </p>
-            </div>
-          </div>
-          <div className="mt-4 grid gap-2 text-xs sm:grid-cols-3">
-            <p className="text-charcoal-muted">Home <span className="ml-1 font-bold text-charcoal">{teams.a.name}</span></p>
-            <p className="text-charcoal-muted">Away <span className="ml-1 font-bold text-charcoal">{teams.b.name}</span></p>
-            <p className="text-charcoal-muted">Period <span className="ml-1 font-bold text-charcoal">{periodLabel(state.quarter)}</span></p>
-          </div>
-        </header>
-
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[570px] border-collapse text-sm">
-            <caption className="mb-2 text-left font-display text-sm font-bold text-charcoal">Period scores and team fouls</caption>
-            <thead>
-              <tr className="bg-charcoal text-white">
-                <th className="border border-charcoal/15 px-3 py-2 text-left">Team</th>
-                {periodColumns.map((period) => <th key={period} className="border border-charcoal/15 px-3 py-2 text-center">{periodLabel(period)}</th>)}
-                <th className="border border-charcoal/15 px-3 py-2 text-center">Total</th>
-                <th className="border border-charcoal/15 px-3 py-2 text-center">Team fouls</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(['a', 'b'] as const).map((teamId) => (
-                <tr key={teamId} className="odd:bg-white even:bg-ivory/70">
-                  <th className="border border-charcoal/15 px-3 py-2 text-left font-bold text-charcoal">{teams[teamId].name}</th>
-                  {periodScores.map((period) => <td key={period.period} className="border border-charcoal/15 px-3 py-2 text-center tabular-nums">{period[teamId]}</td>)}
-                  <td className="border border-charcoal/15 px-3 py-2 text-center font-bold tabular-nums">{state.teams[teamId].score}</td>
-                  <td className="border border-charcoal/15 px-3 py-2 text-center tabular-nums">
-                    {periodScores.map((period) => `${periodLabel(period.period)} ${state.teamFoulsByQuarter[period.period]?.[teamId] ?? 0}`).join(' · ')}
-                  </td>
-                </tr>
+    <div className="mx-auto max-w-6xl space-y-6">
+      <PageHeader
+        title="Scoresheet"
+        subtitle="Generated from saved match events · Aadhaar and private identifiers are excluded"
+        actions={
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <select
+              value={match.id}
+              onChange={(e) => setActiveMatchId(e.target.value)}
+              className="cursor-pointer rounded-xl border border-charcoal/15 bg-white px-3 py-2 text-xs font-semibold text-charcoal"
+            >
+              {matches.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.home} vs {m.away} ({m.date})
+                </option>
               ))}
-            </tbody>
-          </table>
+            </select>
+            <Button variant="secondary" onClick={exportCsv}><Download size={14} /> CSV</Button>
+            <Button variant="secondary" onClick={exportExcel}><FileSpreadsheet size={14} /> Excel</Button>
+            <Button onClick={exportPdf}><Printer size={14} /> PDF / Print</Button>
+          </div>
+        }
+      />
+
+      <Card className="p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-4 border-b border-charcoal/10 pb-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="font-display text-xl font-bold text-charcoal">
+                {match.teamSnapshots.a.name} vs {match.teamSnapshots.b.name}
+              </h2>
+              <Badge tone="neutral">Official-Format (Unverified Draft)</Badge>
+            </div>
+            <p className="mt-1 text-xs text-charcoal-muted">
+              {match.competition} · {match.date} {match.time} · {match.venue} · Rules: {match.rules.name}
+            </p>
+          </div>
+          <div className="text-right font-display text-2xl font-extrabold text-charcoal">
+            {computed.scores.a} – {computed.scores.b}
+          </div>
         </div>
 
-        {(['a', 'b'] as const).map((teamId) => (
-          <TeamSection
-            key={teamId}
-            teamId={teamId}
-            stateEvents={state.events}
-            periods={periodColumns}
-            teamName={teams[teamId].name}
-            teamShort={teams[teamId].short}
-            roster={rosters[teamId]}
-            stats={state.stats}
-            disciplineEvents={disciplineEvents}
-          />
+        {/* Officials */}
+        <div className="mb-6 grid grid-cols-2 gap-2 rounded-xl bg-ivory/70 p-3 text-xs text-charcoal-muted sm:grid-cols-3">
+          <span><strong>Crew Chief:</strong> {match.officials.crewChief || '—'}</span>
+          <span><strong>Umpire 1:</strong> {match.officials.umpire1 || '—'}</span>
+          <span><strong>Umpire 2:</strong> {match.officials.umpire2 || '—'}</span>
+          <span><strong>Scorer:</strong> {match.officials.scorer || '—'}</span>
+          <span><strong>Timer:</strong> {match.officials.timer || '—'}</span>
+          <span><strong>Shot Clock:</strong> {match.officials.shotClockOperator || '—'}</span>
+        </div>
+
+        {/* Box Scores */}
+        {(['a', 'b'] as const).map((side) => (
+          <div key={side} className="mb-6 last:mb-0">
+            <h3 className="mb-2 font-display text-sm font-bold uppercase tracking-wider text-charcoal">
+              {match.teamSnapshots[side].name} ({match.teamSnapshots[side].collegeOrAcademy}) · Coach: {match.teamSnapshots[side].coach}
+            </h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-charcoal/10 text-charcoal-muted">
+                    <th className="py-2">No.</th>
+                    <th className="py-2">Player</th>
+                    <th className="px-2 py-2 text-right">PTS</th>
+                    <th className="px-2 py-2 text-right">FG</th>
+                    <th className="px-2 py-2 text-right">3PT</th>
+                    <th className="px-2 py-2 text-right">FT</th>
+                    <th className="px-2 py-2 text-right">REB</th>
+                    <th className="px-2 py-2 text-right">AST</th>
+                    <th className="px-2 py-2 text-right">STL</th>
+                    <th className="px-2 py-2 text-right">BLK</th>
+                    <th className="px-2 py-2 text-right">TO</th>
+                    <th className="px-2 py-2 text-right">PF</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-charcoal/6">
+                  {Object.values(computed.playerStats[side]).map((ps) => (
+                    <tr key={ps.playerId}>
+                      <td className="py-1.5 font-bold">#{ps.number}</td>
+                      <td className="py-1.5 font-semibold text-charcoal">{ps.name}</td>
+                      <td className="px-2 py-1.5 text-right font-bold">{ps.pts}</td>
+                      <td className="px-2 py-1.5 text-right">{ps.fgm}/{ps.fga}</td>
+                      <td className="px-2 py-1.5 text-right">{ps.tpm}/{ps.tpa}</td>
+                      <td className="px-2 py-1.5 text-right">{ps.ftm}/{ps.fta}</td>
+                      <td className="px-2 py-1.5 text-right">{ps.reb}</td>
+                      <td className="px-2 py-1.5 text-right">{ps.ast}</td>
+                      <td className="px-2 py-1.5 text-right">{ps.stl}</td>
+                      <td className="px-2 py-1.5 text-right">{ps.blk}</td>
+                      <td className="px-2 py-1.5 text-right">{ps.turnover}</td>
+                      <td className="px-2 py-1.5 text-right">{ps.fouls}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         ))}
 
-        <section className="print-flat overflow-hidden rounded-xl border border-charcoal/15">
-          <div className="flex items-center justify-between bg-charcoal px-4 py-2.5 text-white">
-            <h2 className="font-display text-sm font-bold uppercase tracking-wider">Running score</h2>
-            <span className="text-xs font-semibold">{teams.a.short} · {teams.b.short}</span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-sm">
-              <thead>
-                <tr className="border-b border-charcoal/15 bg-ivory text-left text-xs uppercase tracking-wide text-charcoal-muted">
-                  <th className="px-3 py-2">Period / time</th>
-                  <th className="px-3 py-2">Team</th>
-                  <th className="px-3 py-2">Player</th>
-                  <th className="px-3 py-2">Score</th>
-                  <th className="px-3 py-2 text-right">Running total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-charcoal/8">
-                {runningScore.map(({ event, a, b }) => (
-                  <tr key={event.id}>
-                    <td className="px-3 py-2 tabular-nums">{periodLabel(event.quarter)} · {event.clock}</td>
-                    <td className="px-3 py-2 font-semibold">{teams[event.teamId].short}</td>
-                    <td className="px-3 py-2">{event.playerName}</td>
-                    <td className="px-3 py-2 font-bold">{event.points}PT</td>
-                    <td className="px-3 py-2 text-right font-display font-bold tabular-nums">{a} – {b}</td>
-                  </tr>
-                ))}
-                {runningScore.length === 0 && (
-                  <tr><td colSpan={5} className="px-3 py-6 text-center text-charcoal-muted">No successful shots recorded yet.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <footer className="grid gap-6 border-t border-charcoal/20 pt-5 text-xs sm:grid-cols-4">
-          {['Referee', 'Umpire', 'Scorer', 'Assistant scorer'].map((role) => (
-            <div key={role} className="border-b border-charcoal/40 pb-1 text-charcoal-muted">{role}</div>
-          ))}
-        </footer>
-      </section>
+      </Card>
     </div>
-  );
-}
-
-function TeamSection({
-  teamId,
-  stateEvents,
-  periods,
-  teamName,
-  teamShort,
-  roster,
-  stats,
-  disciplineEvents,
-}: {
-  teamId: TeamId;
-  stateEvents: ReturnType<typeof useLiveGameSession>['state']['events'];
-  periods: number[];
-  teamName: string;
-  teamShort: string;
-  roster: ReturnType<typeof useLiveGameSession>['rosters'][TeamId];
-  stats: ReturnType<typeof useLiveGameSession>['state']['stats'];
-  disciplineEvents: DisciplineEvent[];
-}) {
-  const tone = teamId === 'a' ? 'bg-coral text-white' : 'bg-steel text-white';
-  const teamPoints = roster.reduce((total, player) => total + (stats[player.id]?.pts ?? 0), 0);
-  const coachFouls = disciplineEvents
-    .filter((event) => event.kind === 'foul' && event.teamId === teamId && event.attribution === 'coach')
-    .map((event) => periodLabel(event.quarter))
-    .join(' · ');
-  const benchFouls = disciplineEvents
-    .filter((event) => event.kind === 'foul' && event.teamId === teamId && event.attribution === 'bench')
-    .map((event) => periodLabel(event.quarter))
-    .join(' · ');
-
-  return (
-    <section className="print-flat overflow-hidden rounded-xl border border-charcoal/15">
-      <div className={`flex items-center justify-between px-4 py-2.5 ${tone}`}>
-        <h2 className="font-display text-sm font-bold uppercase tracking-wider">{teamName}</h2>
-        <span className="text-xs font-semibold opacity-85">{teamShort} · {teamPoints} points</span>
-      </div>
-      {(coachFouls || benchFouls) && (
-        <div className="flex flex-wrap gap-x-5 gap-y-1 border-b border-charcoal/10 bg-ivory/70 px-4 py-2 text-[10px] text-charcoal-soft">
-          {coachFouls && <span>Coach technicals · {coachFouls}</span>}
-          {benchFouls && <span>Bench technicals · {benchFouls}</span>}
-        </div>
-      )}
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] text-sm">
-          <thead>
-            <tr className="border-b border-charcoal/15 bg-ivory text-left text-xs uppercase tracking-wide text-charcoal-muted">
-              <th className="px-3 py-2">No.</th>
-              <th className="px-3 py-2">Player</th>
-              {periods.map((period) => <th key={period} className="px-3 py-2 text-center">{periodLabel(period)}</th>)}
-              <th className="px-3 py-2">Fouls</th>
-              <th className="px-3 py-2 text-right">Pts</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-charcoal/8">
-            {roster.map((player) => (
-              <tr key={player.id}>
-                <td className="px-3 py-2 font-bold tabular-nums">#{player.number}</td>
-                <td className="px-3 py-2 font-semibold">{player.name}</td>
-                {periods.map((period) => (
-                  <td key={period} className="px-3 py-2 text-center tabular-nums">
-                    {getPlayerPeriodPoints(stateEvents, player.id, period)}
-                  </td>
-                ))}
-                <td className="px-3 py-2 text-xs text-charcoal-soft">{playerFoulMarks(disciplineEvents, player.id)}</td>
-                <td className="px-3 py-2 text-right font-display font-bold tabular-nums">{stats[player.id]?.pts ?? 0}</td>
-              </tr>
-            ))}
-            {roster.length === 0 && (
-              <tr><td colSpan={periods.length + 4} className="px-3 py-5 text-center text-charcoal-muted">No registered players.</td></tr>
-            )}
-          </tbody>
-          <tfoot>
-            <tr className="bg-ivory font-bold">
-              <td colSpan={2} className="px-3 py-2">Team total</td>
-              {periods.map((period) => (
-                <td key={period} className="px-3 py-2 text-center tabular-nums">
-                  {stateEvents.reduce((total, event) =>
-                    event.kind === 'shot' && event.made && event.teamId === teamId && event.quarter === period
-                      ? total + event.points
-                      : total, 0)}
-                </td>
-              ))}
-              <td className="px-3 py-2" />
-              <td className="px-3 py-2 text-right tabular-nums">{teamPoints}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-    </section>
   );
 }
