@@ -20,6 +20,14 @@ import { formatClockSeconds } from '../lib/rules';
 import { navigate } from '../lib/router';
 import { computeMatchState } from '../lib/eventEngine';
 import type { FoulType, Match, MatchEvent, TeamId } from '../data/types';
+import {
+  cancelPendingPass,
+  commitPassInChain,
+  createPassChainState,
+  selectZoneInPassChain,
+  undoLastPassInChain,
+  type PassChainState,
+} from '../../packages/core/src/passChain';
 
 interface CourtZone {
   id: number;
@@ -63,18 +71,6 @@ const VIOLATION_TYPES = [
   'Kicked Ball',
 ];
 
-interface LoggedPassArrow {
-  id: string;
-  passerId: string;
-  passerNum: number;
-  receiverId: string;
-  receiverNum: number;
-  originZoneId: number;
-  destZoneId: number;
-  from: { x: number; y: number };
-  to: { x: number; y: number };
-}
-
 const zoneById = (id?: number) => COURT_ZONES.find((z) => z.id === id);
 
 export default function MainMatch() {
@@ -97,10 +93,7 @@ export default function MainMatch() {
   useEffect(() => {
     setSelected({ teamId: 'a', playerId: rosters.a[0]?.id ?? '' });
     setPlayerZones({});
-    setBallHolder(null);
-    setPassSource(null);
-    setPassTarget(null);
-    setPassChain([]);
+    setPassChainState(createPassChainState());
     setShotLocation(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [match.id]);
@@ -109,18 +102,14 @@ export default function MainMatch() {
   // 1) playerZones: where each player is positioned on court
   const [playerZones, setPlayerZones] = useState<Record<string, number>>({});
   // 2) Continuous sequential pass chain
-  const [ballHolder, setBallHolder] = useState<{ teamId: TeamId; playerId: string } | null>(null);
-  const [passSource, setPassSource] = useState<{ teamId: TeamId; playerId: string; zoneId: number } | null>(null);
-  const [passTarget, setPassTarget] = useState<{ teamId: TeamId; playerId: string; zoneId: number } | null>(null);
-  const [passChain, setPassChain] = useState<LoggedPassArrow[]>([]);
+  const [passChainState, setPassChainState] = useState<PassChainState>(createPassChainState());
+  const { ballHolder, source: passSource, target: passTarget, chain: passChain } =
+    passChainState;
   // 3) shotLocation: distinct location of the current shot attempt
   const [shotLocation, setShotLocation] = useState<{ x: number; y: number; zoneId: number; label: string } | null>(null);
 
   const resetPassSequence = () => {
-    setBallHolder(null);
-    setPassSource(null);
-    setPassTarget(null);
-    setPassChain([]);
+    setPassChainState(createPassChainState());
   };
 
   // Shot entry controls
@@ -315,38 +304,18 @@ export default function MainMatch() {
     setPlayerZones((prev) => ({ ...prev, [playerId]: zone.id }));
     setSelected({ teamId, playerId });
 
-    // If a ballHolder exists without a new origin zone yet (e.g., right after Log Pass),
-    // require selecting the ball holder's new current zone first!
-    if (ballHolder && !passSource) {
-      if (playerId !== ballHolder.playerId) {
-        const holder = rosters[ballHolder.teamId].find((p) => p.id === ballHolder.playerId);
-        flashFeedback(`Select #${holder?.number ?? '?'}'s current zone first to continue the pass chain.`);
-        return;
-      }
-      setPassSource({ teamId, playerId, zoneId: zone.id });
-      setPassTarget(null);
-      return;
+    const result = selectZoneInPassChain(passChainState, teamId, playerId, zone.id);
+    setPassChainState(result.state);
+    if (result.error) {
+      const holder = ballHolder
+        ? rosters[ballHolder.teamId].find((p) => p.id === ballHolder.playerId)
+        : null;
+      flashFeedback(
+        result.error === 'Select the current ball holder zone first to continue the pass chain.'
+          ? `Select #${holder?.number ?? '?'}'s current zone first to continue the pass chain.`
+          : result.error
+      );
     }
-
-    if (!passSource) {
-      setBallHolder({ teamId, playerId });
-      setPassSource({ teamId, playerId, zoneId: zone.id });
-      setPassTarget(null);
-      return;
-    }
-
-    // Updating the origin player's zone
-    if (passSource.playerId === playerId) {
-      setPassSource({ teamId, playerId, zoneId: zone.id });
-      return;
-    }
-
-    // Selecting a receiving player's destination zone
-    if (passSource.teamId !== teamId) {
-      flashFeedback('Pass recipient must be on the same team.');
-      return;
-    }
-    setPassTarget({ teamId, playerId, zoneId: zone.id });
   };
 
   // Click court zone to set distinct shot location
@@ -356,10 +325,7 @@ export default function MainMatch() {
   };
 
   const handleCancelPendingPass = () => {
-    setPassTarget(null);
-    if (!ballHolder) {
-      setPassSource(null);
-    }
+    setPassChainState(cancelPendingPass(passChainState));
   };
 
   const handleRecordPass = () => {
@@ -390,28 +356,17 @@ export default function MainMatch() {
       destination: { x: toZ.x, y: toZ.y },
     });
 
-    // Append completed arrow to current possession's pass chain
-    setPassChain((prev) => [
-      ...prev,
-      {
-        id: `pa-${Date.now()}-${prev.length}`,
-        passerId: passer.id,
-        passerNum: passer.number,
-        receiverId: receiver.id,
-        receiverNum: receiver.number,
-        originZoneId: fromZ.id,
-        destZoneId: toZ.id,
-        from: { x: fromZ.x, y: fromZ.y },
-        to: { x: toZ.x, y: toZ.y },
-      },
-    ]);
-
-    // Continuous chain: receiver becomes next ball holder,
-    // clear destination AND require selecting receiver's new origin zone again!
-    setBallHolder({ teamId: passTarget.teamId, playerId: passTarget.playerId });
+    const nextState = commitPassInChain(passChainState, {
+      id: `pa-${Date.now()}-${passChainState.chain.length}`,
+      passerId: passer.id,
+      passerNum: passer.number,
+      receiverId: receiver.id,
+      receiverNum: receiver.number,
+      from: { x: fromZ.x, y: fromZ.y },
+      to: { x: toZ.x, y: toZ.y },
+    });
+    setPassChainState(nextState);
     setSelected({ teamId: passTarget.teamId, playerId: passTarget.playerId });
-    setPassSource(null);
-    setPassTarget(null);
     flashFeedback(`Pass logged: #${passer.number} (Z${fromZ.id}) → #${receiver.number} (Z${toZ.id}). Select #${receiver.number}'s current zone.`);
   };
 
@@ -503,17 +458,16 @@ export default function MainMatch() {
       hovered?.teamId === side
         ? hovered.playerId
         : selected.teamId === side
-        ? selected.playerId
-        : null;
+          ? selected.playerId
+          : null;
     const gridPlayer = activeCardForGrid
       ? onCourt.find((p) => p.id === activeCardForGrid)
       : null;
 
     return (
       <div
-        className={`rounded-2xl border p-3.5 ${
-          isCoral ? 'border-coral/25 bg-coral-soft/15' : 'border-steel/25 bg-steel-soft/15'
-        }`}
+        className={`rounded-2xl border p-3.5 ${isCoral ? 'border-coral/25 bg-coral-soft/15' : 'border-steel/25 bg-steel-soft/15'
+          }`}
         onMouseLeave={() => setHovered((h) => (h?.teamId === side ? null : h))}
       >
         {/* Header */}
@@ -552,36 +506,33 @@ export default function MainMatch() {
                 type="button"
                 onMouseEnter={() => setHovered({ teamId: side, playerId: p.id })}
                 onClick={() => setSelected({ teamId: side, playerId: p.id })}
-                className={`relative flex aspect-square cursor-pointer flex-col items-center justify-center rounded-xl border p-1 transition-all ${
-                  isPassDst
+                className={`relative flex aspect-square cursor-pointer flex-col items-center justify-center rounded-xl border p-1 transition-all ${isPassDst
                     ? 'border-emerald-500 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-400'
                     : isPassSrc
-                    ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-400'
-                    : isBallHolder
-                    ? 'border-amber-600 bg-amber-100 text-amber-950 ring-2 ring-amber-500'
-                    : isSel
-                    ? isCoral
-                      ? 'border-coral bg-coral text-white shadow-sm'
-                      : 'border-steel bg-steel text-white shadow-sm'
-                    : 'border-charcoal/15 bg-white text-charcoal hover:border-charcoal/35'
-                } ${dq ? 'opacity-50 ring-2 ring-red-400' : ''}`}
+                      ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-400'
+                      : isBallHolder
+                        ? 'border-amber-600 bg-amber-100 text-amber-950 ring-2 ring-amber-500'
+                        : isSel
+                          ? isCoral
+                            ? 'border-coral bg-coral text-white shadow-sm'
+                            : 'border-steel bg-steel text-white shadow-sm'
+                          : 'border-charcoal/15 bg-white text-charcoal hover:border-charcoal/35'
+                  } ${dq ? 'opacity-50 ring-2 ring-red-400' : ''}`}
                 title={`${p.name} (${p.position}) · ${fouls}/${match.rules.playerFoulLimit} PF${dq ? ' · DISQUALIFIED' : ''}`}
               >
                 <span className="font-display text-base font-extrabold leading-none">
                   {String(p.number).padStart(2, '0')}
                 </span>
                 <span
-                  className={`mt-1 text-[9px] font-bold leading-none ${
-                    isSel && !isBallHolder && !isPassSrc && !isPassDst ? 'text-white/90' : dq ? 'text-red-600' : 'text-charcoal-muted'
-                  }`}
+                  className={`mt-1 text-[9px] font-bold leading-none ${isSel && !isBallHolder && !isPassSrc && !isPassDst ? 'text-white/90' : dq ? 'text-red-600' : 'text-charcoal-muted'
+                    }`}
                 >
                   {isBallHolder && !passSource ? 'BALL' : dq ? 'DQ' : `${fouls}/${match.rules.playerFoulLimit}`}
                 </span>
                 {pZone && (
                   <span
-                    className={`absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold shadow ${
-                      isPassDst ? 'bg-emerald-600 text-white' : isPassSrc ? 'bg-amber-600 text-white' : isCoral ? 'bg-coral text-white' : 'bg-steel text-white'
-                    }`}
+                    className={`absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold shadow ${isPassDst ? 'bg-emerald-600 text-white' : isPassSrc ? 'bg-amber-600 text-white' : isCoral ? 'bg-coral text-white' : 'bg-steel text-white'
+                      }`}
                   >
                     {pZone}
                   </span>
@@ -612,13 +563,12 @@ export default function MainMatch() {
                     key={z.id}
                     type="button"
                     onClick={() => handleSelectPlayerZone(side, gridPlayer.id, z)}
-                    className={`cursor-pointer rounded-md border py-1 text-[10px] font-bold transition-colors ${
-                      isActive
+                    className={`cursor-pointer rounded-md border py-1 text-[10px] font-bold transition-colors ${isActive
                         ? isCoral
                           ? 'border-coral bg-coral text-white'
                           : 'border-steel bg-steel text-white'
                         : 'border-charcoal/15 bg-ivory/60 text-charcoal hover:border-charcoal/40'
-                    }`}
+                      }`}
                     title={z.label}
                   >
                     {z.id}
@@ -641,11 +591,10 @@ export default function MainMatch() {
                   key={p.id}
                   type="button"
                   onClick={() => setSubOutId((s) => ({ ...s, [side]: p.id }))}
-                  className={`cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                    subOutId[side] === p.id
+                  className={`cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-semibold ${subOutId[side] === p.id
                       ? 'border-coral bg-coral text-white'
                       : 'border-charcoal/15 bg-ivory text-charcoal'
-                  }`}
+                    }`}
                 >
                   Out #{p.number}
                 </button>
@@ -710,11 +659,10 @@ export default function MainMatch() {
                   {teams.a.name}
                 </span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                    offenseTeam === 'a'
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${offenseTeam === 'a'
                       ? 'bg-coral text-white'
                       : 'border border-charcoal/20 bg-white text-charcoal-muted'
-                  }`}
+                    }`}
                 >
                   {offenseTeam === 'a' ? 'OFFENSE' : 'DEFENSE'}
                 </span>
@@ -783,11 +731,10 @@ export default function MainMatch() {
             <div className="min-w-0 text-right">
               <div className="flex items-center justify-end gap-2">
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                    offenseTeam === 'b'
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${offenseTeam === 'b'
                       ? 'bg-steel text-white'
                       : 'border border-charcoal/20 bg-white text-charcoal-muted'
-                  }`}
+                    }`}
                 >
                   {offenseTeam === 'b' ? 'OFFENSE' : 'DEFENSE'}
                 </span>
@@ -820,8 +767,8 @@ export default function MainMatch() {
                   {match.quarter === Math.floor(match.rules.quartersCount / 2)
                     ? 'Halftime Break'
                     : isFinalPeriod && isTied
-                    ? 'Regulation Tied — Overtime Break'
-                    : `End of ${periodLabel} Break`}
+                      ? 'Regulation Tied — Overtime Break'
+                      : `End of ${periodLabel} Break`}
                 </Badge>
                 <p className="mt-3 font-mono text-5xl font-extrabold text-charcoal">
                   {formatClockSeconds(breakRemaining)}
@@ -938,12 +885,12 @@ export default function MainMatch() {
                 const fill = isDest
                   ? '#10B981'
                   : isOrigin
-                  ? '#F59E0B'
-                  : isShotLoc
-                  ? '#FF704F'
-                  : isPlayerHere
-                  ? '#477FAF'
-                  : '#FFFFFF';
+                    ? '#F59E0B'
+                    : isShotLoc
+                      ? '#FF704F'
+                      : isPlayerHere
+                        ? '#477FAF'
+                        : '#FFFFFF';
                 const colored = isDest || isOrigin || isShotLoc || isPlayerHere;
                 return (
                   <g
@@ -1132,11 +1079,10 @@ export default function MainMatch() {
                       key={pts}
                       type="button"
                       onClick={() => setShotPoints(pts)}
-                      className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-bold ${
-                        shotPoints === pts
+                      className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-bold ${shotPoints === pts
                           ? 'border-coral bg-coral-soft text-coral-dark'
                           : 'border-charcoal/15 bg-white text-charcoal'
-                      }`}
+                        }`}
                     >
                       {pts === 1 ? 'FT' : `${pts}PT`}
                     </button>
@@ -1146,11 +1092,10 @@ export default function MainMatch() {
                       key={o}
                       type="button"
                       onClick={() => setOutcome(o)}
-                      className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-bold capitalize ${
-                        outcome === o
+                      className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-bold capitalize ${outcome === o
                           ? 'border-charcoal bg-charcoal text-white'
                           : 'border-charcoal/15 bg-white text-charcoal'
-                      }`}
+                        }`}
                     >
                       {o}
                     </button>
@@ -1227,13 +1172,12 @@ export default function MainMatch() {
                         setFoulTeam(side);
                         setFoulPlayerId('');
                       }}
-                      className={`cursor-pointer rounded-lg border px-3 py-1 text-xs font-bold ${
-                        foulTeam === side
+                      className={`cursor-pointer rounded-lg border px-3 py-1 text-xs font-bold ${foulTeam === side
                           ? side === 'a'
                             ? 'border-coral bg-coral text-white'
                             : 'border-steel bg-steel text-white'
                           : 'border-charcoal/15 bg-white text-charcoal'
-                      }`}
+                        }`}
                     >
                       {teams[side].name} ({computed.teamFoulsByPeriod[side][match.quarter] ?? 0}/{foulBonusLimit})
                     </button>
@@ -1255,11 +1199,10 @@ export default function MainMatch() {
                           key={p.id}
                           type="button"
                           onClick={() => setFoulPlayerId(p.id)}
-                          className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${
-                            isSel
+                          className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${isSel
                               ? 'border-coral bg-coral-soft/60 font-bold text-coral-dark'
                               : 'border-charcoal/15 bg-white text-charcoal'
-                          }`}
+                            }`}
                         >
                           <span className="truncate">#{p.number} {p.name.split(' ')[0]}</span>
                           <span className={`ml-1 text-[10px] font-bold ${ps?.disqualified ? 'text-red-600' : 'text-charcoal-muted'}`}>
@@ -1286,11 +1229,10 @@ export default function MainMatch() {
                         type="button"
                         onClick={() => setFoulType(fm.type)}
                         title={fm.desc}
-                        className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                          foulType === fm.type
+                        className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${foulType === fm.type
                             ? 'ring-2 ring-charcoal ' + fm.tone
                             : fm.tone
-                        }`}
+                          }`}
                       >
                         <span className="mr-1 rounded bg-black/10 px-1 py-0.5 text-[10px] font-bold">
                           {fm.badge}
@@ -1402,13 +1344,12 @@ export default function MainMatch() {
                         setViolationTeam(side);
                         setViolationPlayerId('');
                       }}
-                      className={`cursor-pointer rounded-lg border px-3 py-1 text-xs font-bold ${
-                        violationTeam === side
+                      className={`cursor-pointer rounded-lg border px-3 py-1 text-xs font-bold ${violationTeam === side
                           ? side === 'a'
                             ? 'border-coral bg-coral text-white'
                             : 'border-steel bg-steel text-white'
                           : 'border-charcoal/15 bg-white text-charcoal'
-                      }`}
+                        }`}
                     >
                       {teams[side].short}
                     </button>
@@ -1433,11 +1374,10 @@ export default function MainMatch() {
                       key={vt}
                       type="button"
                       onClick={() => setSelectedViolation(vt)}
-                      className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-semibold ${
-                        selectedViolation === vt
+                      className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-semibold ${selectedViolation === vt
                           ? 'border-charcoal bg-charcoal text-white'
                           : 'border-charcoal/15 bg-white text-charcoal hover:border-charcoal/40'
-                      }`}
+                        }`}
                     >
                       {vt}
                     </button>
@@ -1478,7 +1418,7 @@ export default function MainMatch() {
               onClick={() => {
                 const lastActive = [...matchEvents].reverse().find((e) => e.status === 'active');
                 if (lastActive?.kind === 'pass') {
-                  setPassChain((prev) => prev.slice(0, -1));
+                  setPassChainState(undoLastPassInChain(passChainState));
                 }
                 game.undoLast();
               }}
@@ -1494,11 +1434,10 @@ export default function MainMatch() {
           {[...matchEvents].reverse().slice(0, 6).map((evt) => (
             <div
               key={evt.id}
-              className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${
-                evt.status === 'undone'
+              className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${evt.status === 'undone'
                   ? 'border-charcoal/10 bg-charcoal/5 opacity-60'
                   : 'border-charcoal/10 bg-ivory/40'
-              }`}
+                }`}
             >
               <div className="min-w-0">
                 <p className="font-mono text-[10px] font-bold text-charcoal-muted">
@@ -1508,12 +1447,12 @@ export default function MainMatch() {
                   {evt.kind === 'shot'
                     ? `${evt.details.points}PT ${evt.details.made ? 'Made' : evt.details.blocked ? 'Blocked' : 'Missed'}`
                     : evt.kind === 'foul'
-                    ? `${evt.details.foulType ?? 'Foul'}`
-                    : evt.kind === 'violation'
-                    ? `${evt.details.violationType ?? 'Violation'}`
-                    : evt.kind === 'pass'
-                    ? `Pass → ${evt.details.receiverName ?? ''}`
-                    : evt.kind.toUpperCase()}
+                      ? `${evt.details.foulType ?? 'Foul'}`
+                      : evt.kind === 'violation'
+                        ? `${evt.details.violationType ?? 'Violation'}`
+                        : evt.kind === 'pass'
+                          ? `Pass → ${evt.details.receiverName ?? ''}`
+                          : evt.kind.toUpperCase()}
                   {evt.status === 'undone' ? ' [UNDONE]' : ''}
                 </p>
                 <p className="truncate text-[11px] text-charcoal-muted">
@@ -1568,9 +1507,8 @@ export default function MainMatch() {
                   key={p}
                   type="button"
                   onClick={() => setEditPoints(p)}
-                  className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold ${
-                    editPoints === p ? 'bg-charcoal text-white' : 'bg-ivory text-charcoal'
-                  }`}
+                  className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold ${editPoints === p ? 'bg-charcoal text-white' : 'bg-ivory text-charcoal'
+                    }`}
                 >
                   {p} PT
                 </button>

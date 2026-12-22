@@ -20,6 +20,12 @@ import type {
   TeamId,
 } from '../data/types';
 import { computeMatchState } from './eventEngine';
+import {
+  createMatchEvent,
+  editMatchEvent,
+  restoreMatchEvent,
+  undoLastMatchEvent,
+} from '../../packages/core/src/eventHistory';
 import { deriveAgeFromDob, resolveCompetitionRules } from './rules';
 import { loadPersistedDatabase, savePersistedDatabase } from './storage';
 
@@ -260,14 +266,7 @@ function LeagueProvider({ children }: { children: ReactNode }) {
           competitions: s.competitions.map((c) => (c.id === id ? { ...c, ...patch } : c)),
         })),
       addEvent: (evt) => {
-        const now = new Date().toISOString();
-        const newEvent: MatchEvent = {
-          ...evt,
-          id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-          createdAt: now,
-          status: 'active',
-          auditHistory: [{ timestamp: now, action: 'created' }],
-        };
+        const newEvent = createMatchEvent(evt);
         setStore((s) => {
           const nextEvents = [...s.events, newEvent];
           return {
@@ -280,81 +279,41 @@ function LeagueProvider({ children }: { children: ReactNode }) {
       },
       undoLastEvent: (matchId) => {
         let undone: MatchEvent | null = null;
-        const now = new Date().toISOString();
         setStore((s) => {
-          const idx = [...s.events]
-            .reverse()
-            .findIndex((e) => e.matchId === matchId && e.status === 'active');
-          if (idx === -1) return s;
-          const targetIdx = s.events.length - 1 - idx;
-          const nextEvents = s.events.map((e, i) => {
-            if (i !== targetIdx) return e;
-            undone = {
-              ...e,
-              status: 'undone',
-              auditHistory: [
-                ...e.auditHistory,
-                { timestamp: now, action: 'undone', note: 'Undone by scorer' },
-              ],
-            };
-            return undone;
-          });
+          const result = undoLastMatchEvent(s.events, matchId);
+          if (!result.undone) return s;
+          undone = result.undone;
           return {
             ...s,
-            events: nextEvents,
-            matches: recalcMatchScores(s.matches, nextEvents, matchId),
+            events: result.events,
+            matches: recalcMatchScores(s.matches, result.events, matchId),
           };
         });
         return undone;
       },
       editEvent: (eventId, detailsPatch, note) => {
-        const now = new Date().toISOString();
         setStore((s) => {
-          let targetMatchId = '';
-          const nextEvents = s.events.map((e) => {
-            if (e.id !== eventId) return e;
-            targetMatchId = e.matchId;
-            return {
-              ...e,
-              details: { ...e.details, ...detailsPatch },
-              auditHistory: [
-                ...e.auditHistory,
-                {
-                  timestamp: now,
-                  action: 'edited' as const,
-                  previousDetails: e.details as Record<string, unknown>,
-                  note: note ?? 'Edited by scorer',
-                },
-              ],
-            };
-          });
+          const target = s.events.find((e) => e.id === eventId);
+          const nextEvents = editMatchEvent(s.events, eventId, detailsPatch, note);
           return {
             ...s,
             events: nextEvents,
-            matches: targetMatchId ? recalcMatchScores(s.matches, nextEvents, targetMatchId) : s.matches,
+            matches: target
+              ? recalcMatchScores(s.matches, nextEvents, target.matchId)
+              : s.matches,
           };
         });
       },
       restoreEvent: (eventId) => {
-        const now = new Date().toISOString();
         setStore((s) => {
-          let targetMatchId = '';
-          const nextEvents = s.events.map((e) => {
-            if (e.id !== eventId) return e;
-            targetMatchId = e.matchId;
-            return {
-              ...e,
-              status: 'active' as const,
-              auditHistory: [
-                ...e.auditHistory,
-                { timestamp: now, action: 'restored' as const, note: 'Restored by scorer' },
-              ],
-            };
-          });
+          const target = s.events.find((e) => e.id === eventId);
+          const nextEvents = restoreMatchEvent(s.events, eventId);
           return {
             ...s,
             events: nextEvents,
-            matches: targetMatchId ? recalcMatchScores(s.matches, nextEvents, targetMatchId) : s.matches,
+            matches: target
+              ? recalcMatchScores(s.matches, nextEvents, target.matchId)
+              : s.matches,
           };
         });
       },

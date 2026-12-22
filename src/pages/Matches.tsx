@@ -5,7 +5,7 @@ import { useLeague } from '../lib/leagueStore';
 import { resolveCompetitionRules } from '../lib/rules';
 import { navigate } from '../lib/router';
 import {
-  FIBA_DEFAULT_RULES,
+  NBA_DEFAULT_RULES,
   type Match,
   type MatchOfficials,
   type MatchPlayerSnapshot,
@@ -77,7 +77,7 @@ export default function Matches() {
       time: '19:30',
       venue: comp?.location ?? '',
       status: 'Ready',
-      useCustomRules: !rules.isOfficialFibaDefault,
+      useCustomRules: rules.standard === 'CUSTOM',
       quarterMinutes: Math.round(rules.quarterDurationSeconds / 60),
       breakMinutes: Math.round(rules.breakDurationSeconds / 60),
       shotClockSeconds: rules.shotClockSeconds,
@@ -101,7 +101,7 @@ export default function Matches() {
       time: m.time,
       venue: m.venue,
       status: m.status,
-      useCustomRules: !m.rules.isOfficialFibaDefault,
+      useCustomRules: m.rules.standard === 'CUSTOM',
       quarterMinutes: Math.round(m.rules.quarterDurationSeconds / 60),
       breakMinutes: Math.round(m.rules.breakDurationSeconds / 60),
       shotClockSeconds: m.rules.shotClockSeconds,
@@ -145,9 +145,10 @@ export default function Matches() {
 
     const rules: RuleSet = form.useCustomRules
       ? {
-          ...FIBA_DEFAULT_RULES,
+          ...NBA_DEFAULT_RULES,
           id: `custom-${Date.now()}`,
           name: `${comp?.name ?? 'Custom'} Rules`,
+          standard: 'CUSTOM',
           isOfficialFibaDefault: false,
           quarterDurationSeconds: Math.max(1, form.quarterMinutes) * 60,
           breakDurationSeconds: Math.max(1, form.breakMinutes) * 60,
@@ -155,7 +156,7 @@ export default function Matches() {
           playerFoulLimit: Math.max(1, form.playerFoulLimit),
           teamFoulBonusLimit: Math.max(1, form.teamFoulBonusLimit),
         }
-      : { ...FIBA_DEFAULT_RULES };
+      : { ...NBA_DEFAULT_RULES };
 
     const buildRoster = (teamId: string, starters: string[]): MatchPlayerSnapshot[] =>
       players
@@ -323,7 +324,7 @@ export default function Matches() {
                   setupTab === tab ? 'bg-charcoal text-white' : 'text-charcoal-muted hover:bg-charcoal/5'
                 }`}
               >
-                {tab === 'basic' ? 'Teams & Venue' : tab === 'rosters' ? 'Starting Five' : tab === 'rules' ? 'Rules (FIBA)' : 'Officials'}
+                {tab === 'basic' ? 'Teams & Venue' : tab === 'rosters' ? 'Starting Five' : tab === 'rules' ? 'Rules (NBA)' : 'Officials'}
               </button>
             ))}
           </div>
@@ -451,11 +452,11 @@ export default function Matches() {
                     onChange={(e) => setForm({ ...form, useCustomRules: e.target.checked })}
                     className="accent-coral"
                   />
-                  Override Official FIBA Rules for this match
+                  Override Official NBA Rules for this match
                 </label>
                 {!form.useCustomRules ? (
                   <div className="rounded-xl bg-ivory p-4 text-xs text-charcoal-muted">
-                    <p className="font-bold text-charcoal">Official FIBA Default Active</p>
+                    <p className="font-bold text-charcoal">Official NBA Default Active</p>
                     <p className="mt-1">4 × 10 min quarters · 2 min break · 24s shot clock · 5 player foul limit · 4 team foul bonus</p>
                   </div>
                 ) : (

@@ -3,7 +3,7 @@ import type { Match, MatchStatus, Player, Team, TeamId } from '../data/types';
 import { computeMatchState } from './eventEngine';
 import { useLeague } from './leagueStore';
 import { LiveGameContext, type LiveGameSession } from './liveGameContext';
-import { classifyShotZone, formatClockSeconds } from './rules';
+import { classifyShotZone, formatClockSeconds, getShotClockReset } from './rules';
 
 export function LiveGameProvider({ children }: { children: ReactNode }) {
   const {
@@ -267,7 +267,13 @@ export function LiveGameProvider({ children }: { children: ReactNode }) {
           details: { statKind, reboundType, possessionAfter: match.possession },
         });
         if (statKind === 'reb' && reboundType === 'offensive') {
-          updateMatch(match.id, { shotClockSeconds: Math.min(14, match.rules.shotClockSeconds) });
+          updateMatch(match.id, {
+            shotClockSeconds: getShotClockReset(
+              match.rules,
+              'offensive_rebound',
+              match.shotClockSeconds
+            ),
+          });
         } else if (statKind === 'reb' && reboundType === 'defensive') {
           updateMatch(match.id, { possession: teamId, shotClockSeconds: match.rules.shotClockSeconds });
         } else if (statKind === 'turnover') {
